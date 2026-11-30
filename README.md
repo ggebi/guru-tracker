@@ -75,6 +75,7 @@ Python 3.11+ 표준 라이브러리만 사용합니다(`urllib`, `xml.etree`, `j
 9. **티커 매핑** — [OpenFIGI](https://www.openfigi.com/api) 무키 API(10건/요청) + `data/cusip_map.json` 캐시 + 외국 상장 CUSIP 수동 보정.
    실패해도 캐시로 동작하며, 한글 종목명은 스크립트 안 `TICKER_KO` 사전에서 붙습니다.
 10. 출력: `data/portfolios.json`(화면용 전체 데이터), `data/meta.json`(요약), `data/cusip_map.json`(티커 캐시)
+    - 새 공시가 없어 결과가 동일하면 파일을 건드리지 않아 불필요한 커밋·배포가 생기지 않습니다.
 
 ### SEC 예절
 

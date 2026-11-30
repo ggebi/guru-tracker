@@ -838,13 +838,27 @@ def main() -> int:
         "stocks": stocks,
     }
 
-    (DATA_DIR / "portfolios.json").write_text(
+    out_path = DATA_DIR / "portfolios.json"
+    # 공시 내용이 그대로면 파일을 건드리지 않는다 (불필요한 커밋·배포 방지)
+    if out_path.exists():
+        try:
+            old = json.loads(out_path.read_text("utf-8"))
+            old_ts = old.get("meta", {}).get("updated_at")
+            probe = json.loads(json.dumps(payload))
+            probe["meta"]["updated_at"] = old_ts
+            if probe == old:
+                print(f"\n변경 없음 — data/portfolios.json 유지 (마지막 갱신 {old_ts})")
+                return 0
+        except Exception:  # noqa: BLE001 - 깨진 파일이면 그냥 새로 쓴다
+            pass
+
+    out_path.write_text(
         json.dumps(payload, ensure_ascii=False, separators=(",", ":")), "utf-8"
     )
     (DATA_DIR / "meta.json").write_text(
         json.dumps(payload["meta"], ensure_ascii=False, indent=2), "utf-8"
     )
-    size = (DATA_DIR / "portfolios.json").stat().st_size
+    size = out_path.stat().st_size
     print(
         f"\n저장 완료: data/portfolios.json ({size/1024:.0f} KB) · "
         f"거장 {len(gurus)}명 · 종목 {len(stocks)}개 · 최신분기 {latest_quarter}"
