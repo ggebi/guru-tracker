@@ -1,0 +1,82 @@
+{
+  "updated_at": "2026-11-30T18:56:46Z",
+  "quarter": "2026 Q3",
+  "quarter_ko": "2026년 3분기",
+  "gurus": [
+    {
+      "slug": "buffett",
+      "name_ko": "워런 버핏",
+      "fund_ko": "버크셔 해서웨이",
+      "quarter": "2026 Q3",
+      "report_date": "2026-09-30"
+    },
+    {
+      "slug": "ackman",
+      "name_ko": "빌 애크먼",
+      "fund_ko": "퍼싱 스퀘어",
+      "quarter": "2026 Q3",
+      "report_date": "2026-09-30"
+    },
+    {
+      "slug": "druckenmiller",
+      "name_ko": "스탠리 드러켄밀러",
+      "fund_ko": "듀케인 패밀리 오피스",
+      "quarter": "2026 Q3",
+      "report_date": "2026-09-30"
+    },
+    {
+      "slug": "dalio",
+      "name_ko": "레이 달리오",
+      "fund_ko": "브리지워터 어소시에이츠",
+      "quarter": "2026 Q3",
+      "report_date": "2026-09-30"
+    },
+    {
+      "slug": "tepper",
+      "name_ko": "데이비드 테퍼",
+      "fund_ko": "아팔루사 매니지먼트",
+      "quarter": "2026 Q3",
+      "report_date": "2026-09-30"
+    },
+    {
+      "slug": "klarman",
+      "name_ko": "세스 클라만",
+      "fund_ko": "바우포스트 그룹",
+      "quarter": "2026 Q3",
+      "report_date": "2026-09-30"
+    },
+    {
+      "slug": "coleman",
+      "name_ko": "체이스 콜먼",
+      "fund_ko": "타이거 글로벌",
+      "quarter": "2026 Q3",
+      "report_date": "2026-09-30"
+    },
+    {
+      "slug": "smith",
+      "name_ko": "테리 스미스",
+      "fund_ko": "펀드스미스",
+      "quarter": "2026 Q3",
+      "report_date": "2026-09-30"
+    },
+    {
+      "slug": "hohn",
+      "name_ko": "크리스 혼",
+      "fund_ko": "TCI 펀드 매니지먼트",
+      "quarter": "2026 Q3",
+      "report_date": "2026-09-30"
+    },
+    {
+      "slug": "lilu",
+      "name_ko": "리루",
+      "fund_ko": "히말라야 캐피털",
+      "quarter": "2026 Q3",
+      "report_date": "2026-09-30"
+    }
+  ],
+  "total_value": 461516150374.0,
+  "gurus_count": 10,
+  "stock_count": 1278,
+  "source": "SEC EDGAR 13F-HR",
+  "source_url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&type=13F-HR"
+}

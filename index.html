@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>거장 13F — 전설의 투자자 포트폴리오 트래커</title>
+<meta name="description" content="워런 버핏부터 크리스 혼까지, 전설의 투자자 10인의 SEC 13F 공시 포트폴리오와 전분기 대비 변동을 한눈에.">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦅</text></svg>">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<a class="skip" href="#main">본문으로</a>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./" aria-label="거장 13F 홈">
+      <span class="brand-mark" aria-hidden="true">🦅</span>
+      <span class="brand-text">
+        <strong>GURU 13F</strong>
+        <em>전설의 투자자 트래커</em>
+      </span>
+    </a>
+
+    <div class="search" role="search">
+      <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 1 1-4.55 3.46L3 3l1.5-1.5 2.96 2.96A7.46 7.46 0 0 1 10.5 3Zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z"/></svg>
+      <input id="searchInput" type="search" autocomplete="off" spellcheck="false"
+             placeholder="티커·종목명 검색  (NVDA, 엔비디아, AAPL…)" aria-label="종목 검색" aria-controls="searchResults">
+      <kbd class="kbd-hint">/</kbd>
+    </div>
+
+    <button id="themeToggle" class="icon-btn" type="button" aria-label="테마 전환" title="라이트/다크 테마">
+      <span class="theme-icon" data-theme-icon>🌙</span>
+    </button>
+  </div>
+  <div id="searchResults" class="search-results" role="listbox" aria-label="검색 결과" hidden></div>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <div class="hero-text">
+      <p class="eyebrow">SEC EDGAR 13F-HR 원문 파싱</p>
+      <h1>거장들은 지금 <span class="hl">무엇을</span> 담고 있을까</h1>
+      <p class="lede">워런 버핏·빌 애크먼·레이 달리오… 전설의 투자자 <strong id="heroGuruCount">10</strong>명의 최신 분기 포트폴리오와 전분기 대비 변화를 공시 원문 그대로 보여줍니다.</p>
+      <p class="meta-line">
+        <span class="pill" id="heroQuarter">불러오는 중…</span>
+        <span id="heroUpdated">데이터 준비 중</span>
+      </p>
+    </div>
+    <div class="stat-grid" id="statGrid" aria-label="요약 지표"></div>
+  </section>
+
+  <section class="section" id="consensusSection">
+    <div class="section-head">
+      <h2>거장 컨센서스</h2>
+      <p class="section-sub">여러 거장이 동시에 담은 종목과, 이번 분기 가장 적극적으로 사들인 종목</p>
+    </div>
+    <div class="panel-grid">
+      <article class="card rank-card" aria-labelledby="mostHeldTitle">
+        <header class="card-head">
+          <h3 id="mostHeldTitle"><span class="dot dot-emerald" aria-hidden="true"></span>가장 많이 보유</h3>
+          <span class="card-note">보유 거장 수</span>
+        </header>
+        <ol class="rank-list" id="mostHeldList"></ol>
+      </article>
+      <article class="card rank-card" aria-labelledby="mostBoughtTitle">
+        <header class="card-head">
+          <h3 id="mostBoughtTitle"><span class="dot dot-sky" aria-hidden="true"></span>이번 분기 최다 매수</h3>
+          <span class="card-note">신규 + 추가 매수</span>
+        </header>
+        <ol class="rank-list" id="mostBoughtList"></ol>
+      </article>
+    </div>
+  </section>
+
+  <section class="section" id="gurusSection">
+    <div class="section-head">
+      <h2>거장 포트폴리오</h2>
+      <p class="section-sub">카드를 누르면 전체 보유 종목과 이번 분기 매매 내역이 열립니다</p>
+    </div>
+    <div class="guru-grid" id="guruGrid"></div>
+  </section>
+
+  <section class="section" id="stocksSection">
+    <div class="section-head">
+      <h2>종목 크로스체크</h2>
+      <p class="section-sub">한 종목을 몇 명의 거장이, 얼마의 비중으로 들고 있는지 나란히 비교</p>
+    </div>
+    <div class="stock-tools">
+      <label class="stock-filter">
+        <span class="sr-only">같이 보유한 거장 수</span>
+        <select id="stockMinHolders">
+          <option value="2">2명 이상 보유</option>
+          <option value="3">3명 이상 보유</option>
+          <option value="1">전체 종목</option>
+        </select>
+      </label>
+      <span class="stock-count" id="stockCount"></span>
+    </div>
+    <div class="stock-list" id="stockList"></div>
+    <button class="more-btn" id="stockMore" type="button" hidden>더 보기</button>
+  </section>
+</main>
+
+<footer class="footer">
+  <p>데이터 출처 · <a href="https://www.sec.gov/edgar/searchedgar/companysearch" target="_blank" rel="noopener">SEC EDGAR 13F-HR</a> 공시 원문. 13F는 분기 종료 후 45일 내 제출되어 약 1.5개월 시차가 있습니다.</p>
+  <p>투자 판단의 참고용이며 투자 권유가 아닙니다. · made by <a href="https://github.com/ggebi" target="_blank" rel="noopener">@ggebi</a></p>
+</footer>
+
+<!-- 거장 상세: 데스크톱은 사이드 드로어, 모바일은 풀시트 -->
+<div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+<aside class="drawer" id="guruDrawer" aria-hidden="true" aria-labelledby="drawerTitle" role="dialog" aria-modal="true">
+  <div class="drawer-head">
+    <div>
+      <p class="drawer-fund" id="drawerFund"></p>
+      <h2 id="drawerTitle"></h2>
+      <p class="drawer-meta" id="drawerMeta"></p>
+    </div>
+    <button class="icon-btn close-btn" id="drawerClose" type="button" aria-label="닫기">✕</button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+
+<!-- 종목 상세 -->
+<div class="modal-backdrop" id="stockBackdrop" hidden></div>
+<div class="modal" id="stockModal" role="dialog" aria-modal="true" aria-labelledby="stockTitle" aria-hidden="true">
+  <div class="modal-head">
+    <div>
+      <p class="modal-kicker" id="stockKicker"></p>
+      <h2 id="stockTitle"></h2>
+      <p class="modal-sub" id="stockSub"></p>
+    </div>
+    <button class="icon-btn close-btn" id="stockClose" type="button" aria-label="닫기">✕</button>
+  </div>
+  <div class="modal-body" id="stockBody"></div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="./app.js"></script>
+</body>
+</html>

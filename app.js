@@ -1,0 +1,742 @@
+/* =========================================================
+   GURU 13F — app.js
+   data/portfolios.json 하나로 모든 화면을 그린다.
+   ========================================================= */
+(() => {
+  "use strict";
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  const ACTION = {
+    NEW: { label: "신규", tag: "tag-new", dot: "#10b981" },
+    ADD: { label: "추가", tag: "tag-add", dot: "#38bdf8" },
+    HOLD: { label: "유지", tag: "tag-hold", dot: "#64748b" },
+    REDUCE: { label: "축소", tag: "tag-reduce", dot: "#f59e0b" },
+    SOLD: { label: "전량매도", tag: "tag-sold", dot: "#f43f5e" },
+  };
+  const TABS = [
+    { key: "ALL", label: "전체 보유" },
+    { key: "NEW", label: "신규 매수" },
+    { key: "ADD", label: "비중 확대" },
+    { key: "REDUCE", label: "비중 축소" },
+    { key: "SOLD", label: "전량 매도" },
+  ];
+  const DONUT_COLORS = [
+    "#4f9cf9", "#a78bfa", "#10b981", "#f59e0b", "#38bdf8",
+    "#e8b44a", "#f472b6", "#34d399", "#818cf8", "#fb923c", "#64748b",
+  ];
+
+  const state = {
+    data: null,
+    gurusBySlug: new Map(),
+    stockByKey: new Map(),
+    searchIndex: [],
+    filter: "ALL",
+    sort: "weight",
+    drawerSlug: null,
+    stockKey: null,
+    minHolders: 2,
+    shown: 24,
+    activeResult: -1,
+    results: [],
+  };
+
+  /* ---------------- 포맷 ---------------- */
+  const nf0 = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
+
+  function fmtUsd(v, dash = "—") {
+    if (v == null || !isFinite(v)) return dash;
+    const a = Math.abs(v);
+    if (a >= 1e12) return `$${(v / 1e12).toFixed(2)}T`;
+    if (a >= 1e9) return `$${(v / 1e9).toFixed(a >= 1e10 ? 1 : 2)}B`;
+    if (a >= 1e6) return `$${(v / 1e6).toFixed(a >= 1e8 ? 0 : 1)}M`;
+    if (a >= 1e3) return `$${(v / 1e3).toFixed(0)}K`;
+    return `$${nf0.format(v)}`;
+  }
+  const fmtShares = (v) => (v == null || !v ? "—" : nf0.format(Math.round(v)));
+  function fmtPct(v, withSign = true) {
+    if (v == null || !isFinite(v)) return "—";
+    const s = withSign && v > 0 ? "+" : "";
+    return `${s}${v.toFixed(Math.abs(v) >= 100 ? 0 : 1)}%`;
+  }
+  const esc = (s) =>
+    String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+
+  function weightLabel(w) {
+    if (!w) return "—";
+    return w >= 10 ? `${w.toFixed(1)}%` : w >= 1 ? `${w.toFixed(2)}%` : `${w.toFixed(2)}%`;
+  }
+  function chgClass(v) {
+    if (v == null || !isFinite(v) || Math.abs(v) < 0.05) return "flat";
+    return v > 0 ? "up" : "down";
+  }
+  const initials = (name) => {
+    const v = (name || "").trim();
+    if (!v) return "?";
+    return /[가-힣]/.test(v) ? v.slice(0, 1) : v.slice(0, 2).toUpperCase();
+  };
+  const displayName = (row) => row.name_ko || row.name;
+  const subName = (row) =>
+    row.name_ko ? row.name : (row.put_call ? `${row.put_call} 옵션` : "");
+
+  /* ---------------- 데이터 ---------------- */
+  async function load() {
+    const res = await fetch("./data/portfolios.json", { cache: "no-cache" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    state.data = data;
+    data.gurus.forEach((g) => state.gurusBySlug.set(g.slug, g));
+    data.stocks.forEach((s) => state.stockByKey.set(s.key, s));
+    state.searchIndex = data.stocks.map((s) => ({
+      key: s.key,
+      ticker: (s.ticker || "").toUpperCase(),
+      name: s.name || "",
+      nameKo: s.name_ko || "",
+      holders: s.holder_count || 0,
+      value: s.total_value || 0,
+    }));
+    return data;
+  }
+
+  /* ---------------- 상단 요약 ---------------- */
+  function renderHero() {
+    const { meta } = state.data;
+    $("#heroGuruCount").textContent = meta.gurus_count;
+    $("#heroQuarter").textContent = `최신 공시 ${meta.quarter_ko}`;
+    const d = new Date(meta.updated_at);
+    const when = d.toLocaleString("ko-KR", {
+      timeZone: "Asia/Seoul", month: "long", day: "numeric",
+      hour: "2-digit", minute: "2-digit",
+    });
+    $("#heroUpdated").textContent = `데이터 갱신 ${when} KST`;
+
+    const totalPositions = state.data.gurus.reduce((a, g) => a + (g.position_count || 0), 0);
+    const stats = [
+      { label: "추적 거장", value: `${meta.gurus_count}명`, sub: "SEC 13F-HR 제출 운용사" },
+      { label: "주식 평가액 합계", value: fmtUsd(meta.total_value), sub: `${meta.quarter_ko} 공시 기준` },
+      { label: "커버 종목", value: `${nf0.format(meta.stock_count)}`, sub: "티커·종목명으로 검색" },
+      { label: "개별 포지션", value: `${nf0.format(totalPositions)}`, sub: "거장별 보유 종목 수 합계" },
+    ];
+    $("#statGrid").innerHTML = stats
+      .map(
+        (s) => `<div class="stat">
+          <div class="stat-label">${esc(s.label)}</div>
+          <div class="stat-value num">${esc(s.value)}</div>
+          <div class="stat-sub">${esc(s.sub)}</div>
+        </div>`
+      )
+      .join("");
+  }
+
+  /* ---------------- 컨센서스 ---------------- */
+  function renderConsensus() {
+    const stocks = state.data.stocks;
+    const mostHeld = [...stocks]
+      .filter((s) => s.holder_count >= 2 && !s.put_call)
+      .sort((a, b) => b.holder_count - a.holder_count || b.total_value - a.total_value)
+      .slice(0, 8);
+
+    const withBuys = stocks
+      .filter((s) => !s.put_call)
+      .map((s) => {
+        const buys = s.holders.filter((h) => h.action === "NEW" || h.action === "ADD");
+        const newCount = s.holders.filter((h) => h.action === "NEW").length;
+        return { ...s, buys, newCount };
+      })
+      .filter((s) => s.buys.length > 0)
+      .sort((a, b) => b.buys.length - a.buys.length || b.total_value - a.total_value)
+      .slice(0, 8);
+
+    $("#mostHeldList").innerHTML = mostHeld
+      .map(
+        (s, i) => `<li>
+          <button class="rank-row" data-stock="${esc(s.key)}" type="button">
+            <span class="rank-no">${i + 1}</span>
+            <span class="rank-main">
+              <span class="rank-name">${esc(displayName(s))}${s.ticker ? `<span class="tk">${esc(s.ticker)}</span>` : ""}</span>
+              <span class="rank-sub">합산 ${fmtUsd(s.total_value)} · 최대 ${esc(s.holders[0] ? s.holders[0].guru : "—")} ${weightLabel(s.holders[0] ? s.holders[0].weight : 0)}</span>
+            </span>
+            <span class="rank-val">${s.holder_count}명<small>보유</small></span>
+          </button>
+        </li>`
+      )
+      .join("") || `<li class="search-empty">데이터가 없습니다.</li>`;
+
+    $("#mostBoughtList").innerHTML = withBuys
+      .map(
+        (s, i) => `<li>
+          <button class="rank-row" data-stock="${esc(s.key)}" type="button">
+            <span class="rank-no">${i + 1}</span>
+            <span class="rank-main">
+              <span class="rank-name">${esc(displayName(s))}${s.ticker ? `<span class="tk">${esc(s.ticker)}</span>` : ""}</span>
+              <span class="rank-sub">${s.newCount ? `신규 ${s.newCount}명 · ` : ""}매수 ${s.buys.length}명 · 총 보유 ${s.holder_count}명</span>
+            </span>
+            <span class="rank-val">${s.buys.length}명<small>매수</small></span>
+          </button>
+        </li>`
+      )
+      .join("") || `<li class="search-empty">이번 분기 매수 내역이 없습니다.</li>`;
+  }
+
+  /* ---------------- 거장 카드 ---------------- */
+  function renderGurus() {
+    const grid = $("#guruGrid");
+    grid.innerHTML = state.data.gurus
+      .map((g) => {
+        const top = g.holdings.filter((h) => h.action !== "SOLD").slice(0, 3);
+        const aumChg = g.aum_change_pct;
+        return `<button class="card guru-card" data-guru="${esc(g.slug)}" type="button" aria-haspopup="dialog">
+          <div class="guru-top">
+            <span class="avatar" aria-hidden="true">${esc(initials(g.name_ko))}</span>
+            <span class="guru-id">
+              <span class="guru-name">${esc(g.name_ko)}</span>
+              <span class="guru-sub">${esc(g.name_en)}</span>
+              <span class="guru-fund">${esc(g.fund_ko)}</span>
+            </span>
+            <span class="guru-q">${esc(g.quarter)}</span>
+          </div>
+          <div class="guru-aum">
+            <strong class="num">${fmtUsd(g.total_value)}</strong>
+            <span class="chg ${chgClass(aumChg)}">${aumChg == null ? "—" : `${aumChg >= 0 ? "▲" : "▼"} ${Math.abs(aumChg).toFixed(1)}%`} <span style="color:var(--text-faint);font-weight:500">QoQ</span></span>
+          </div>
+          <div class="mini-holdings">
+            ${top
+              .map(
+                (h) => `<div class="mini-row">
+                  <span>
+                    <span class="mini-name"><b>${esc(displayName(h))}</b>${h.ticker ? ` · ${esc(h.ticker)}` : ""}</span>
+                    <span class="mini-bar"><i style="width:${Math.max(2, Math.min(100, h.weight || 0))}%"></i></span>
+                  </span>
+                  <span class="mini-pct">${weightLabel(h.weight)}</span>
+                </div>`
+              )
+              .join("")}
+          </div>
+          <div class="guru-foot">
+            <span class="tag tag-new"><b>${g.counts.NEW}</b> 신규</span>
+            <span class="tag tag-add"><b>${g.counts.ADD}</b> 추가</span>
+            <span class="tag tag-reduce"><b>${g.counts.REDUCE}</b> 축소</span>
+            <span class="tag tag-sold"><b>${g.counts.SOLD}</b> 매도</span>
+            <span class="guru-open">전체 ${g.position_count}종목 →</span>
+          </div>
+        </button>`;
+      })
+      .join("");
+  }
+
+  /* ---------------- 종목 리스트 ---------------- */
+  function renderStocks() {
+    const all = state.data.stocks
+      .filter((s) => (state.minHolders === 1 ? true : s.holder_count >= state.minHolders))
+      .filter((s) => s.holder_count > 0)
+      .sort((a, b) => b.holder_count - a.holder_count || b.total_value - a.total_value);
+    const list = all.slice(0, state.shown);
+    $("#stockCount").textContent = `${nf0.format(all.length)}개 종목`;
+    $("#stockList").innerHTML = list
+      .map((s) => {
+        const maxWeight = Math.max(...s.holders.map((h) => h.weight || 0), 1);
+        const lead = s.holders[0];
+        return `<button class="stock-row" data-stock="${esc(s.key)}" type="button" aria-haspopup="dialog">
+          <span class="stock-main">
+            <span class="stock-title">${esc(displayName(s))}${s.ticker ? `<span class="tk">${esc(s.ticker)}</span>` : ""}${s.put_call ? `<span class="opt">${esc(s.put_call)}</span>` : ""}</span>
+            <span class="stock-sub">${lead ? `최대 보유 ${esc(lead.guru)} · ${weightLabel(lead.weight)}` : ""}</span>
+            <span class="mini-bar" style="max-width:120px"><i style="width:${Math.max(4, (lead ? lead.weight / maxWeight : 0) * 100)}%"></i></span>
+          </span>
+          <span class="stock-side">
+            <strong class="num">${fmtUsd(s.total_value)}</strong>
+            <small>${s.holder_count}명 보유</small>
+            <span class="holder-dots">${s.holders
+              .slice(0, 6)
+              .map(() => '<span class="pip on"></span>')
+              .join("")}${s.holder_count > 6 ? '<span class="pip"></span>' : ""}</span>
+          </span>
+        </button>`;
+      })
+      .join("") || `<p class="search-empty">조건에 맞는 종목이 없습니다.</p>`;
+    const more = $("#stockMore");
+    more.hidden = all.length <= state.shown;
+    more.textContent = `더 보기 (${nf0.format(all.length - state.shown)}개 남음)`;
+  }
+
+  /* ---------------- 거장 상세 드로어 ---------------- */
+  function openGuru(slug) {
+    const g = state.gurusBySlug.get(slug);
+    if (!g) return;
+    state.drawerSlug = slug;
+    state.filter = "ALL";
+    state.sort = "weight";
+    $("#drawerFund").textContent = `${g.fund_ko} · ${g.fund_en}`;
+    $("#drawerTitle").innerHTML = `${esc(g.name_ko)}<span>${esc(g.name_en)}</span>`;
+    const aumChg = g.aum_change_pct;
+    $("#drawerMeta").innerHTML = `
+      <span>${esc(g.quarter_ko)} 말 기준</span>
+      <span>공시 ${esc(g.filing_date)}</span>
+      <span>CIK ${esc(g.cik)}</span>
+      <a href="${esc(g.filing_url)}" target="_blank" rel="noopener">SEC 원문 ↗</a>
+      ${g.amended ? "<span>수정본 반영</span>" : ""}`;
+    $("#drawerBody").innerHTML = `
+      <div class="dg-stats">
+        <div class="dg-stat"><span>총 평가액</span><strong class="num">${fmtUsd(g.total_value)}</strong></div>
+        <div class="dg-stat"><span>전분기 대비</span><strong class="num chg ${chgClass(aumChg)}">${aumChg == null ? "—" : `${aumChg >= 0 ? "▲" : "▼"} ${Math.abs(aumChg).toFixed(1)}%`}</strong><em style="color:var(--text-faint)">${fmtUsd(g.prev_total_value)}</em></div>
+        <div class="dg-stat"><span>보유 종목</span><strong class="num">${g.position_count}<em style="color:var(--text-faint);font-size:11px"> 종목</em></strong></div>
+        <div class="dg-stat"><span>이번 분기 매매</span><strong class="num" style="font-size:13px">신규 ${g.counts.NEW} · 추가 ${g.counts.ADD}</strong><em style="color:var(--text-faint)">축소 ${g.counts.REDUCE} · 매도 ${g.counts.SOLD}</em></div>
+      </div>
+      ${donutHtml(g)}
+      <div class="filter-tabs" role="tablist" aria-label="매매 구분 필터">
+        ${TABS.map((t) => {
+          const n = t.key === "ALL" ? g.position_count : g.counts[t.key];
+          return `<button class="tab-btn" role="tab" data-filter="${t.key}" aria-selected="${t.key === state.filter}">${t.label}<span class="cnt">${n}</span></button>`;
+        }).join("")}
+      </div>
+      <div class="table-tools">
+        <span class="hint" id="holdingsHint"></span>
+        <select id="sortSelect" aria-label="정렬 기준">
+          <option value="weight">비중순</option>
+          <option value="value">평가액순</option>
+          <option value="change">변동폭순</option>
+        </select>
+      </div>
+      <div class="table-scroll"><table class="holdings" id="holdingsTable"></table></div>`;
+    renderHoldings();
+    showDrawer();
+  }
+
+  function donutHtml(g) {
+    const held = g.holdings.filter((h) => h.action !== "SOLD");
+    const top = held.slice(0, 10);
+    const rest = held.slice(10);
+    const restWeight = rest.reduce((a, h) => a + (h.weight || 0), 0);
+    const items = top.map((h, i) => ({
+      name: displayName(h) + (h.put_call ? ` ${h.put_call}` : ""),
+      pct: h.weight || 0, color: DONUT_COLORS[i % DONUT_COLORS.length],
+    }));
+    if (restWeight > 0.01) items.push({ name: `기타 ${rest.length}종목`, pct: restWeight, color: DONUT_COLORS[10] });
+
+    const R = 60;
+    const C = 2 * Math.PI * R;
+    let offset = 0;
+    const arcs = items
+      .map((it) => {
+        const len = (it.pct / 100) * C;
+        const el = `<circle cx="84" cy="84" r="${R}" fill="none" stroke="${it.color}"
+          stroke-width="20" stroke-dasharray="${Math.max(0, len - 1.2)} ${C}"
+          stroke-dashoffset="${-offset}" stroke-linecap="butt"></circle>`;
+        offset += len;
+        return el;
+      })
+      .join("");
+
+    return `<div class="donut-wrap">
+      <div class="donut">
+        <svg viewBox="0 0 168 168" role="img" aria-label="상위 10개 종목 비중 도넛 차트">
+          <circle cx="84" cy="84" r="${R}" fill="none" stroke="var(--track)" stroke-width="20"></circle>
+          ${arcs}
+        </svg>
+        <div class="donut-center">
+          <span>상위 10종목</span>
+          <strong class="num">${top.reduce((a, h) => a + (h.weight || 0), 0).toFixed(0)}%</strong>
+        </div>
+      </div>
+      <div class="legend">
+        ${items
+          .map(
+            (it) => `<div class="legend-row">
+              <span class="legend-swatch" style="background:${it.color}"></span>
+              <span class="legend-name">${esc(it.name)}</span>
+              <span class="legend-pct">${weightLabel(it.pct)}</span>
+            </div>`
+          )
+          .join("")}
+      </div>
+    </div>`;
+  }
+
+  function sortHoldings(rows) {
+    const s = state.sort;
+    const copy = [...rows];
+    if (s === "value") copy.sort((a, b) => b.value - a.value || b.prev_value - a.prev_value);
+    else if (s === "change")
+      copy.sort((a, b) => Math.abs(b.change_pct || 0) - Math.abs(a.change_pct || 0) || b.value - a.value);
+    else copy.sort((a, b) => b.weight - a.weight || b.value - a.value);
+    return copy;
+  }
+
+  function renderHoldings() {
+    const g = state.gurusBySlug.get(state.drawerSlug);
+    if (!g) return;
+    let rows = g.holdings;
+    if (state.filter === "SOLD") rows = rows.filter((h) => h.action === "SOLD");
+    else if (state.filter !== "ALL") rows = rows.filter((h) => h.action === state.filter);
+    else rows = rows.filter((h) => h.action !== "SOLD" || true);
+
+    rows = sortHoldings(rows);
+    const maxW = Math.max(...g.holdings.map((h) => h.weight || 0), 0.0001);
+
+    const head = `<thead><tr>
+      <th>종목</th>
+      <th class="sortable" data-sort="weight">비중 <span>${state.sort === "weight" ? "▾" : ""}</span></th>
+      <th class="sortable" data-sort="value">평가액 <span>${state.sort === "value" ? "▾" : ""}</span></th>
+      <th>주식수</th>
+      <th class="sortable" data-sort="change">변동 <span>${state.sort === "change" ? "▾" : ""}</span></th>
+    </tr></thead>`;
+
+    const body = rows.length
+      ? `<tbody>${rows
+          .map((h) => {
+            const a = ACTION[h.action] || ACTION.HOLD;
+            const chg =
+              h.action === "NEW"
+                ? `<span class="tag tag-new">신규</span>`
+                : h.action === "SOLD"
+                ? `<span class="tag tag-sold">전량매도</span>`
+                : h.action === "HOLD"
+                ? `<span class="tag tag-hold">유지</span>`
+                : `<span class="tag ${a.tag}">${a.label}</span> <span class="num" style="color:var(--text-faint)">${fmtPct(h.change_pct)}</span>`;
+            return `<tr>
+              <td>
+                <div class="h-name">${esc(displayName(h))}${h.ticker ? `<span class="tk">${esc(h.ticker)}</span>` : ""}${h.put_call ? `<span class="opt">${esc(h.put_call)}</span>` : ""}</div>
+                <div class="h-sub">${esc(subName(h) || "")}${h.shares ? ` · ${fmtShares(h.shares)}주` : ""}</div>
+              </td>
+              <td class="num">${h.action === "SOLD" ? "—" : weightLabel(h.weight)}
+                <div class="wbar"><i style="width:${Math.max(1, (h.weight / maxW) * 100)}%"></i></div>
+              </td>
+              <td class="num">${h.action === "SOLD" ? `<span style="color:var(--text-faint)">${fmtUsd(h.prev_value)}</span>` : fmtUsd(h.value)}</td>
+              <td class="num">${h.action === "SOLD" ? `<span style="color:var(--text-faint)">${fmtShares(h.prev_shares)}</span>` : fmtShares(h.shares)}</td>
+              <td>${chg}</td>
+            </tr>`;
+          })
+          .join("")}</tbody>`
+      : `<tbody><tr><td colspan="5" class="empty-row">해당하는 포지션이 없습니다.</td></tr></tbody>`;
+
+    $("#holdingsTable").innerHTML = head + body;
+    const hint = $("#holdingsHint");
+    if (hint)
+      hint.textContent = `${nf0.format(rows.length)}개 종목 · ${state.filter === "ALL" ? "전체" : ACTION[state.filter].label}`;
+    $$("#holdingsTable th.sortable").forEach((th) => {
+      th.setAttribute("aria-sort", th.dataset.sort === state.sort ? "descending" : "none");
+    });
+    $$(".tab-btn").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.filter === state.filter)));
+    const sel = $("#sortSelect");
+    if (sel) sel.value = state.sort;
+  }
+
+  /* ---------------- 종목 상세 모달 ---------------- */
+  function openStock(key) {
+    const s = state.stockByKey.get(key);
+    if (!s) return;
+    state.stockKey = key;
+    const tot = state.data.meta.gurus_count;
+    $("#stockKicker").textContent = s.put_call ? `${s.put_call} 옵션 포지션` : "종목 크로스체크";
+    $("#stockTitle").innerHTML = `${esc(displayName(s))}${s.ticker ? `<span class="tk">${esc(s.ticker)}</span>` : ""}`;
+    $("#stockSub").textContent = `${s.name}${s.cusip ? ` · CUSIP ${s.cusip}` : ""}`;
+
+    const holders = [...s.holders].sort((a, b) => b.weight - a.weight || b.value - a.value);
+    const maxW = Math.max(...holders.map((h) => h.weight || 0), 1);
+    const body = `
+      <div class="dg-stats">
+        <div class="dg-stat"><span>보유 거장</span><strong class="num">${s.holder_count} <em style="font-size:11px;color:var(--text-faint)">/ ${tot}명</em></strong></div>
+        <div class="dg-stat"><span>합산 평가액</span><strong class="num">${fmtUsd(s.total_value)}</strong></div>
+        <div class="dg-stat"><span>이번 분기 매수</span><strong class="num" style="font-size:13.5px">${holders.filter((h) => h.action === "NEW" || h.action === "ADD").length}명</strong></div>
+        <div class="dg-stat"><span>축소·매도</span><strong class="num" style="font-size:13.5px">${holders.filter((h) => h.action === "REDUCE" || h.action === "SOLD").length + (s.sold_by ? s.sold_by.length : 0)}명</strong></div>
+      </div>
+      <p class="mini-section-title">보유 거장 ${holders.length}명</p>
+      <div class="holder-cards">
+        ${
+          holders
+            .map((h) => {
+              const a = ACTION[h.action] || ACTION.HOLD;
+              return `<button class="holder-card" type="button" data-guru="${esc(h.slug)}" style="text-align:left;cursor:pointer;">
+                <span>
+                  <span class="hc-name">${esc(h.guru)} <span class="tag ${a.tag}">${a.label}${h.action === "ADD" || h.action === "REDUCE" ? ` ${fmtPct(h.change_pct)}` : ""}</span></span>
+                  <span class="hc-sub">${esc((state.gurusBySlug.get(h.slug) || {}).fund_ko || "")} · ${fmtShares(h.shares)}주</span>
+                </span>
+                <span class="hc-right">
+                  <strong class="num">${weightLabel(h.weight)}</strong>
+                  <span style="color:var(--text-faint)">${fmtUsd(h.value)}</span>
+                </span>
+                <span class="hc-bar"><i style="width:${Math.max(2, (h.weight / maxW) * 100)}%"></i></span>
+              </button>`;
+            })
+            .join("") || `<p class="search-empty">현재 보유 중인 거장이 없습니다.</p>`
+        }
+      </div>
+      ${
+        s.sold_by && s.sold_by.length
+          ? `<p class="mini-section-title">이번 분기 전량 매도</p>
+             <div class="sold-list">${s.sold_by
+               .map((h) => `<span class="sold-chip">${esc(h.guru)} · ${fmtUsd(h.value)}</span>`)
+               .join("")}</div>`
+          : ""
+      }`;
+    $("#stockBody").innerHTML = body;
+    showModal();
+  }
+
+  /* ---------------- 검색 ---------------- */
+  function searchStocks(q) {
+    const term = q.trim().toUpperCase();
+    if (!term) return [];
+    const scored = [];
+    for (const s of state.searchIndex) {
+      let score = 0;
+      if (s.ticker && s.ticker === term) score = 100;
+      else if (s.ticker && s.ticker.startsWith(term)) score = 80;
+      else if (s.nameKo && s.nameKo.replace(/\s/g, "").startsWith(term.replace(/\s/g, ""))) score = 70;
+      else if (s.nameKo && s.nameKo.includes(q.trim())) score = 60;
+      else if (s.name && s.name.toUpperCase().startsWith(term)) score = 50;
+      else if (s.name && s.name.toUpperCase().includes(term)) score = 30;
+      else if (s.ticker && s.ticker.includes(term)) score = 20;
+      if (score) scored.push({ ...s, score });
+    }
+    return scored.sort((a, b) => b.score - a.score || b.holders - a.holders || b.value - a.value).slice(0, 9);
+  }
+
+  function renderSearchResults(list) {
+    const box = $("#searchResults");
+    state.results = list;
+    state.activeResult = -1;
+    if (!list.length) {
+      box.innerHTML = `<p class="search-empty">일치하는 종목이 없습니다. 티커(NVDA)나 종목명(엔비디아)으로 입력해 보세요.</p>`;
+      box.hidden = false;
+      return;
+    }
+    box.innerHTML = list
+      .map(
+        (s, i) => `<button class="search-item" type="button" role="option" data-idx="${i}" data-stock="${esc(s.key)}">
+          <span class="si-ticker">${esc(s.ticker || "—")}</span>
+          <span class="si-name">${esc(s.nameKo || s.name)}${s.nameKo ? ` <span style="color:var(--text-faint)">· ${esc(s.name)}</span>` : ""}</span>
+          <span class="si-meta">${s.holders}명 보유 · ${fmtUsd(s.value)}</span>
+        </button>`
+      )
+      .join("");
+    box.hidden = false;
+  }
+
+  function highlightResult(idx) {
+    const items = $$(".search-item");
+    items.forEach((el, i) => el.classList.toggle("is-active", i === idx));
+    state.activeResult = idx;
+  }
+
+  /* ---------------- 열기/닫기 ---------------- */
+  let lastFocus = null;
+
+  function showDrawer() {
+    lastFocus = lastFocus || document.activeElement;
+    const d = $("#guruDrawer");
+    const b = $("#drawerBackdrop");
+    b.hidden = false;
+    requestAnimationFrame(() => b.classList.add("open"));
+    d.classList.add("open");
+    d.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+    $("#drawerClose").focus({ preventScroll: true });
+  }
+  function closeDrawer() {
+    const d = $("#guruDrawer");
+    const b = $("#drawerBackdrop");
+    d.classList.remove("open");
+    d.setAttribute("aria-hidden", "true");
+    b.classList.remove("open");
+    setTimeout(() => { if (!d.classList.contains("open")) b.hidden = true; }, 220);
+    document.body.style.overflow = "";
+    state.drawerSlug = null;
+    if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true });
+    lastFocus = null;
+  }
+
+  function showModal() {
+    lastFocus = lastFocus || document.activeElement;
+    const m = $("#stockModal");
+    const b = $("#stockBackdrop");
+    b.hidden = false;
+    requestAnimationFrame(() => b.classList.add("open"));
+    m.classList.add("open");
+    m.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+    $("#stockClose").focus({ preventScroll: true });
+  }
+  function closeModal() {
+    const m = $("#stockModal");
+    const b = $("#stockBackdrop");
+    m.classList.remove("open");
+    m.setAttribute("aria-hidden", "true");
+    b.classList.remove("open");
+    setTimeout(() => { if (!m.classList.contains("open")) b.hidden = true; }, 200);
+    document.body.style.overflow = "";
+    state.stockKey = null;
+    if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true });
+    lastFocus = null;
+  }
+
+  function toast(msg) {
+    const t = $("#toast");
+    t.textContent = msg;
+    t.hidden = false;
+    requestAnimationFrame(() => t.classList.add("show"));
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => {
+      t.classList.remove("show");
+      setTimeout(() => { t.hidden = true; }, 220);
+    }, 1800);
+  }
+
+  /* ---------------- 테마 ---------------- */
+  const THEME_KEY = "guru13f-theme";
+  function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    $$("[data-theme-icon]").forEach((el) => (el.textContent = theme === "dark" ? "🌙" : "☀️"));
+    const meta = $('meta[name="color-scheme"]');
+    if (meta) meta.setAttribute("content", theme === "dark" ? "dark light" : "light dark");
+  }
+  function initTheme() {
+    let saved = null;
+    try { saved = localStorage.getItem(THEME_KEY); } catch (_) {}
+    const sys = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    applyTheme(saved || sys);
+    $("#themeToggle").addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      applyTheme(next);
+      try { localStorage.setItem(THEME_KEY, next); } catch (_) {}
+    });
+  }
+
+  /* ---------------- 이벤트 ---------------- */
+  function wire() {
+    document.addEventListener("click", (e) => {
+      const guruBtn = e.target.closest("[data-guru]");
+      const stockBtn = e.target.closest("[data-stock]");
+      if (guruBtn) {
+        const slug = guruBtn.getAttribute("data-guru");
+        const fromModal = !!e.target.closest("#stockModal");
+        if (fromModal) {
+          closeModal();
+          setTimeout(() => openGuru(slug), 200);
+        } else {
+          openGuru(slug);
+        }
+        return;
+      }
+      if (stockBtn) {
+        openStock(stockBtn.getAttribute("data-stock"));
+        hideSearch();
+        return;
+      }
+      if (e.target.closest(".tab-btn")) {
+        state.filter = e.target.closest(".tab-btn").dataset.filter;
+        renderHoldings();
+        return;
+      }
+      const th = e.target.closest("th.sortable");
+      if (th) {
+        state.sort = th.dataset.sort;
+        renderHoldings();
+        return;
+      }
+    });
+
+    $("#sortSelect")?.addEventListener("change", (e) => {});
+    document.addEventListener("change", (e) => {
+      if (e.target.id === "sortSelect") {
+        state.sort = e.target.value;
+        renderHoldings();
+      }
+      if (e.target.id === "stockMinHolders") {
+        state.minHolders = Number(e.target.value);
+        state.shown = 24;
+        renderStocks();
+      }
+    });
+
+    $("#drawerClose").addEventListener("click", closeDrawer);
+    $("#drawerBackdrop").addEventListener("click", closeDrawer);
+    $("#stockClose").addEventListener("click", closeModal);
+    $("#stockBackdrop").addEventListener("click", closeModal);
+
+    $("#stockMore").addEventListener("click", () => {
+      state.shown += 24;
+      renderStocks();
+    });
+
+    // 검색
+    const input = $("#searchInput");
+    input.addEventListener("input", () => {
+      const q = input.value;
+      if (!q.trim()) { hideSearch(); return; }
+      renderSearchResults(searchStocks(q));
+    });
+    input.addEventListener("focus", () => {
+      if (input.value.trim()) renderSearchResults(searchStocks(input.value));
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { hideSearch(); input.blur(); return; }
+      if (!state.results.length) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        highlightResult((state.activeResult + 1) % state.results.length);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        highlightResult((state.activeResult - 1 + state.results.length) % state.results.length);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        const pick = state.results[state.activeResult >= 0 ? state.activeResult : 0];
+        if (pick) { openStock(pick.key); hideSearch(); input.blur(); }
+      }
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".search")) hideSearch();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if ($("#stockModal").classList.contains("open")) closeModal();
+        else if ($("#guruDrawer").classList.contains("open")) closeDrawer();
+        else hideSearch();
+      }
+      if (e.key === "/" && document.activeElement !== input) {
+        const tag = (document.activeElement.tagName || "").toLowerCase();
+        if (tag === "input" || tag === "textarea" || tag === "select") return;
+        e.preventDefault();
+        input.focus();
+        input.select();
+      }
+    });
+  }
+
+  function hideSearch() {
+    const box = $("#searchResults");
+    if (!box) return;
+    box.hidden = true;
+    box.innerHTML = "";
+    state.results = [];
+    state.activeResult = -1;
+  }
+
+  /* ---------------- 시작 ---------------- */
+  async function init() {
+    initTheme();
+    wire();
+    try {
+      await load();
+    } catch (err) {
+      console.error(err);
+      $("#statGrid").innerHTML = `<div class="stat" style="grid-column:1/-1">
+        <div class="stat-label">데이터를 불러오지 못했습니다</div>
+        <div class="stat-value" style="font-size:15px">data/portfolios.json</div>
+        <div class="stat-sub">로컬에서 파일로 열었다면 간단한 웹 서버로 열어 주세요. (예: python3 -m http.server)</div>
+      </div>`;
+      return;
+    }
+    renderHero();
+    renderConsensus();
+    renderGurus();
+    renderStocks();
+    document.documentElement.dataset.ready = "1";
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})();
