@@ -368,9 +368,8 @@
     const g = state.gurusBySlug.get(state.drawerSlug);
     if (!g) return;
     let rows = g.holdings;
-    if (state.filter === "SOLD") rows = rows.filter((h) => h.action === "SOLD");
-    else if (state.filter !== "ALL") rows = rows.filter((h) => h.action === state.filter);
-    else rows = rows.filter((h) => h.action !== "SOLD" || true);
+    if (state.filter === "ALL") rows = rows.filter((h) => h.action !== "SOLD");
+    else rows = rows.filter((h) => h.action === state.filter);
 
     rows = sortHoldings(rows);
     const maxW = Math.max(...g.holdings.map((h) => h.weight || 0), 0.0001);
@@ -638,7 +637,6 @@
       }
     });
 
-    $("#sortSelect")?.addEventListener("change", (e) => {});
     document.addEventListener("change", (e) => {
       if (e.target.id === "sortSelect") {
         state.sort = e.target.value;

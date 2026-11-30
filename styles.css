@@ -487,6 +487,9 @@ main {
   transition: border-color 0.15s, background 0.15s, transform 0.12s;
 }
 .stock-row:hover { border-color: var(--border-strong); background: var(--surface-2); transform: translateY(-1px); }
+.stock-row:focus-visible, .rank-row:focus-visible, .holder-card:focus-visible, .tab-btn:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
 .stock-main { min-width: 0; }
 .stock-title {
   display: flex; align-items: center; gap: 7px;
