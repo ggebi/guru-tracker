@@ -1,0 +1,65 @@
+name: Update 13F data and deploy
+
+on:
+  schedule:
+    - cron: "0 22 * * 1,4"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Fetch SEC 13F data
+        run: python3 scripts/fetch_13f.py
+
+      - name: Commit data changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          if git diff --staged --quiet; then
+            echo "데이터 변경 없음"
+          else
+            git commit -m "chore(data): 13F 공시 데이터 갱신 $(date -u +%Y-%m-%d)"
+            git push
+          fi
+
+      - name: Build site
+        run: |
+          mkdir -p _site
+          cp index.html styles.css app.js README.md _site/
+          cp -r data _site/data
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
