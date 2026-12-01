@@ -50,12 +50,23 @@
     <div class="stat-grid" id="statGrid" aria-label="요약 지표"></div>
   </section>
 
+  <section class="section" id="watchSection">
+    <div class="section-head section-head--row">
+      <div>
+        <h2>⭐ 내 관심종목 거장 현황</h2>
+        <p class="section-sub">관심종목을 거장들이 이번 분기에 사고팔았는지 한 줄로 확인. 검색 결과나 종목 상세에서 ☆로 담고 뺍니다.</p>
+      </div>
+      <span class="watch-count" id="watchCount"></span>
+    </div>
+    <div class="watch-grid" id="watchGrid"></div>
+  </section>
+
   <section class="section" id="consensusSection">
     <div class="section-head">
       <h2>거장 컨센서스</h2>
-      <p class="section-sub">여러 거장이 동시에 담은 종목과, 이번 분기 가장 적극적으로 사들인 종목</p>
+      <p class="section-sub">여러 거장이 동시에 담은 종목, 이번 분기 가장 적극적으로 사들인 종목, 가장 크게 줄이거나 전량 매도한 종목</p>
     </div>
-    <div class="panel-grid">
+    <div class="panel-grid panel-grid--3">
       <article class="card rank-card" aria-labelledby="mostHeldTitle">
         <header class="card-head">
           <h3 id="mostHeldTitle"><span class="dot dot-emerald" aria-hidden="true"></span>가장 많이 보유</h3>
@@ -70,14 +81,25 @@
         </header>
         <ol class="rank-list" id="mostBoughtList"></ol>
       </article>
+      <article class="card rank-card" aria-labelledby="mostSoldTitle">
+        <header class="card-head">
+          <h3 id="mostSoldTitle"><span class="dot dot-rose" aria-hidden="true"></span>이번 분기 매도 집중</h3>
+          <span class="card-note">축소 + 전량매도</span>
+        </header>
+        <ol class="rank-list" id="mostSoldList"></ol>
+      </article>
     </div>
   </section>
 
   <section class="section" id="gurusSection">
-    <div class="section-head">
-      <h2>거장 포트폴리오</h2>
-      <p class="section-sub">카드를 누르면 전체 보유 종목과 이번 분기 매매 내역이 열립니다</p>
+    <div class="section-head section-head--row">
+      <div>
+        <h2>거장 포트폴리오</h2>
+        <p class="section-sub">카드를 누르면 전체 보유 종목과 이번 분기 매매 내역이 열립니다</p>
+      </div>
+      <button class="compare-btn" id="compareOpen" type="button">⚔️ 거장 1:1 비교</button>
     </div>
+    <div class="style-filters" id="styleFilters" role="group" aria-label="투자 스타일 필터"></div>
     <div class="guru-grid" id="guruGrid"></div>
   </section>
 
@@ -130,9 +152,37 @@
       <h2 id="stockTitle"></h2>
       <p class="modal-sub" id="stockSub"></p>
     </div>
-    <button class="icon-btn close-btn" id="stockClose" type="button" aria-label="닫기">✕</button>
+    <div class="modal-actions">
+      <button class="watch-btn" id="stockWatchBtn" type="button" data-watch="" hidden aria-pressed="false">☆ 관심 추가</button>
+      <button class="icon-btn close-btn" id="stockClose" type="button" aria-label="닫기">✕</button>
+    </div>
   </div>
   <div class="modal-body" id="stockBody"></div>
+</div>
+
+<!-- 두 거장 1:1 비교 -->
+<div class="modal-backdrop" id="compareBackdrop" hidden></div>
+<div class="modal modal--compare" id="compareModal" role="dialog" aria-modal="true" aria-labelledby="compareTitle" aria-hidden="true">
+  <div class="modal-head">
+    <div>
+      <p class="modal-kicker">PORTFOLIO FACE-OFF</p>
+      <h2 id="compareTitle">두 거장 1:1 비교</h2>
+      <p class="modal-sub">같은 분기 공시 기준으로 평가액·집중도·공통 보유 종목을 나란히 봅니다</p>
+    </div>
+    <button class="icon-btn close-btn" id="compareClose" type="button" aria-label="닫기">✕</button>
+  </div>
+  <div class="compare-pickers">
+    <label class="cmp-pick">
+      <span class="sr-only">첫 번째 거장</span>
+      <select id="cmpA"></select>
+    </label>
+    <span class="cmp-vs-label" aria-hidden="true">VS</span>
+    <label class="cmp-pick">
+      <span class="sr-only">두 번째 거장</span>
+      <select id="cmpB"></select>
+    </label>
+  </div>
+  <div class="modal-body" id="compareBody"></div>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
