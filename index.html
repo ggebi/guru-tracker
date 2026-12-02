@@ -64,10 +64,17 @@
   </section>
 
   <section class="section" id="consensusSection">
-    <div class="section-head">
-      <h2>거장 컨센서스</h2>
-      <p class="section-sub">여러 거장이 동시에 담은 종목, 이번 분기 가장 적극적으로 사들인 종목, 가장 크게 줄이거나 전량 매도한 종목</p>
+    <div class="section-head section-head--row">
+      <div>
+        <h2>거장 컨센서스</h2>
+        <p class="section-sub">여러 거장이 동시에 담은 종목, 이번 분기 가장 적극적으로 사들인 종목, 가장 크게 줄이거나 전량 매도한 종목</p>
+      </div>
+      <div class="core-toggle" id="coreToggle" role="group" aria-label="포지션 규모 필터">
+        <button class="core-btn" type="button" data-core="1" aria-pressed="true">핵심 비중만 <span class="core-th">≥0.3%</span></button>
+        <button class="core-btn" type="button" data-core="0" aria-pressed="false">전체 포지션</button>
+      </div>
     </div>
+    <p class="core-note" id="coreNote"></p>
     <article class="card trend-card" aria-labelledby="aggTrendTitle">
       <header class="card-head trend-head">
         <div class="trend-head-text">
@@ -116,23 +123,28 @@
   </section>
 
   <section class="section" id="stocksSection">
-    <div class="section-head">
-      <h2>종목 크로스체크</h2>
-      <p class="section-sub">한 종목을 몇 명의 거장이, 얼마의 비중으로 들고 있는지 나란히 비교</p>
+    <div class="section-head section-head--row">
+      <div>
+        <h2>종목 크로스체크</h2>
+        <p class="section-sub">한 종목을 몇 명의 거장이, 얼마의 비중으로 들고 있는지 나란히 비교</p>
+      </div>
+      <button class="expand-btn" id="stockToggle" type="button" aria-expanded="false" aria-controls="stockPanel">전체 종목 탐색 펼치기</button>
     </div>
-    <div class="stock-tools">
-      <label class="stock-filter">
-        <span class="sr-only">같이 보유한 거장 수</span>
-        <select id="stockMinHolders">
-          <option value="2">2명 이상 보유</option>
-          <option value="3">3명 이상 보유</option>
-          <option value="1">전체 종목</option>
-        </select>
-      </label>
-      <span class="stock-count" id="stockCount"></span>
+    <div class="stock-panel" id="stockPanel" hidden>
+      <div class="stock-tools">
+        <label class="stock-filter">
+          <span class="sr-only">같이 보유한 거장 수</span>
+          <select id="stockMinHolders">
+            <option value="2">2명 이상 보유</option>
+            <option value="3">3명 이상 보유</option>
+            <option value="1">전체 종목</option>
+          </select>
+        </label>
+        <span class="stock-count" id="stockCount"></span>
+      </div>
+      <div class="stock-list" id="stockList"></div>
+      <button class="more-btn" id="stockMore" type="button" hidden>더 보기</button>
     </div>
-    <div class="stock-list" id="stockList"></div>
-    <button class="more-btn" id="stockMore" type="button" hidden>더 보기</button>
   </section>
 </main>
 
@@ -150,7 +162,10 @@
       <h2 id="drawerTitle"></h2>
       <p class="drawer-meta" id="drawerMeta"></p>
     </div>
-    <button class="icon-btn close-btn" id="drawerClose" type="button" aria-label="닫기">✕</button>
+    <div class="head-actions">
+      <button class="icon-btn copy-btn" id="drawerCopy" type="button" aria-label="이 거장 포트폴리오 링크 복사" title="링크 복사">🔗</button>
+      <button class="icon-btn close-btn" id="drawerClose" type="button" aria-label="닫기">✕</button>
+    </div>
   </div>
   <div class="drawer-body" id="drawerBody"></div>
 </aside>
@@ -166,6 +181,7 @@
     </div>
     <div class="modal-actions">
       <button class="watch-btn" id="stockWatchBtn" type="button" data-watch="" hidden aria-pressed="false">☆ 관심 추가</button>
+      <button class="icon-btn copy-btn" id="stockCopy" type="button" aria-label="이 종목 링크 복사" title="링크 복사">🔗</button>
       <button class="icon-btn close-btn" id="stockClose" type="button" aria-label="닫기">✕</button>
     </div>
   </div>
@@ -181,7 +197,10 @@
       <h2 id="compareTitle">두 거장 1:1 비교</h2>
       <p class="modal-sub">같은 분기 공시 기준으로 평가액·집중도·공통 보유 종목을 나란히 봅니다</p>
     </div>
-    <button class="icon-btn close-btn" id="compareClose" type="button" aria-label="닫기">✕</button>
+    <div class="head-actions">
+      <button class="icon-btn copy-btn" id="compareCopy" type="button" aria-label="이 비교 링크 복사" title="링크 복사">🔗</button>
+      <button class="icon-btn close-btn" id="compareClose" type="button" aria-label="닫기">✕</button>
+    </div>
   </div>
   <div class="compare-pickers">
     <label class="cmp-pick">

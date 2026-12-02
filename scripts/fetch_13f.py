@@ -805,129 +805,43 @@ def build_guru(guru: dict) -> tuple[dict, list[dict]]:
     return out, asc
 
 
-def build_stock_history(
-    guru_data: list[tuple[dict, list[dict]]], display_dates: list[str]
-) -> dict[str, dict]:
-    """종목별 최근 4분기 시계열.
-
-    같은 종목의 클래스(A/C 등)는 CUSIP_ALIAS 로 한 줄로 합친다.
-    저장 형태(용량을 아끼려고 분기 라벨은 meta.quarterly_totals 에 한 번만 둔다):
-
-        "history": {
-          "holder_counts": [분기별 보유 거장 수],       # display_dates 순서
-          "total_values":  [분기별 합산 평가액($)],
-          "holders": [{"slug": .., "shares": [4], "value": [4], "weight": [4]}]
-        }
-
-    거장별 NEW/ADD/REDUCE/SOLD 는 shares 배열의 앞 분기 비교로 화면에서 계산한다.
-    """
-    by_key: dict[str, dict] = {}
-    for guru, asc in guru_data:
-        for q in asc:
-            date = q["report_date"]
-            if date not in display_dates:
-                continue
-            for (cusip, put_call), r in q["positions"].items():
-                key = CUSIP_ALIAS.get(cusip, cusip) + (("|" + put_call) if put_call else "")
-                slot = by_key.setdefault(key, {})
-                acc = slot.setdefault(guru["slug"], {})
-                cur = acc.setdefault(date, {"shares": 0.0, "value": 0.0, "weight": 0.0})
-                cur["shares"] += r["shares"]
-                cur["value"] += r["value"]
-                cur["weight"] += r["weight"]
-
-    out: dict[str, dict] = {}
-    for key, by_slug in by_key.items():
-        holders = []
-        for slug, dates in by_slug.items():
-            shares = [int(round(dates.get(d, {}).get("shares", 0))) for d in display_dates]
-            if not any(shares):
-                continue
-            holders.append(
-                {
-                    "slug": slug,
-                    "shares": shares,
-                    "value": [int(round(dates.get(d, {}).get("value", 0))) for d in display_dates],
-                    "weight": [round(dates.get(d, {}).get("weight", 0), 2) for d in display_dates],
-                }
-            )
-        if not holders:
-            continue
-        holders.sort(key=lambda h: (-h["value"][-1], -h["shares"][-1]))
-        holder_counts, total_values = [], []
-        for i in range(len(display_dates)):
-            live = [h for h in holders if h["shares"][i] > 0]
-            holder_counts.append(len(live))
-            total_values.append(int(round(sum(h["value"][i] for h in live))))
-        out[key] = {
-            "holder_counts": holder_counts,
-            "total_values": total_values,
-            "holders": holders,
-        }
-    return out
-
-
 def build_stocks(gurus: list[dict]) -> list[dict]:
-    """종목 관점 집계: 몇 명이 들고 있는지, 누가 사고팔았는지."""
-    ACTION_RANK = {"NEW": 4, "ADD": 3, "HOLD": 2, "REDUCE": 1, "SOLD": 0}
+    """종목 메타(최소): 종목 키·이름·티커만 남긴다.
+
+    종목별 보유 거장 목록, 4분기 합산 평가액·보유 거장 수, 거장별 분기 시계열은
+    브라우저(app.js의 load)가 gurus[].holdings 를 순회해 1회 만든다.
+    gurus[].holdings(포지션별 4분기 series 포함)가 단일 진실 원천이므로
+    stocks[] 에 같은 내용을 한 번 더 저장하지 않는다(파일 용량 절반).
+    """
     buckets: dict[str, dict] = {}
     for g in gurus:
         for h in g["holdings"]:
-            key = CUSIP_ALIAS.get(h["cusip"], h["cusip"]) + (
-                "|" + h["put_call"] if h["put_call"] else ""
-            )
-            b = buckets.setdefault(
-                key,
-                {
+            cusip = CUSIP_ALIAS.get(h["cusip"], h["cusip"])
+            key = cusip + (("|" + h["put_call"]) if h["put_call"] else "")
+            b = buckets.get(key)
+            if b is None:
+                b = buckets[key] = {
                     "key": key,
-                    "cusip": CUSIP_ALIAS.get(h["cusip"], h["cusip"]),
+                    "cusip": cusip,
                     "name": h["name"],
                     "put_call": h["put_call"],
-                    "holders": [],
-                    "total_value": 0.0,
-                    "holder_count": 0,
-                },
-            )
-            b["holders"].append(
-                {
-                    "slug": g["slug"],
-                    "guru": g["name_ko"],
-                    "guru_en": g["name_en"],
-                    "value": h["value"],
-                    "weight": h["weight"],
-                    "shares": h["shares"],
-                    "action": h["action"],
-                    "change_pct": h["change_pct"],
-                    "_rank": ACTION_RANK[h["action"]],
+                    "ticker": "",
+                    "name_ko": "",
+                    "_slugs": set(),
+                    "_sold": False,
+                    "_value": 0.0,
                 }
-            )
-    # 같은 거장이 여러 클래스(A/C 등)로 나눠 담은 경우 한 줄로 합친다
-    for b in buckets.values():
-        merged: dict[str, dict] = {}
-        for h in b["holders"]:
-            cur = merged.get(h["slug"])
-            if cur is None:
-                merged[h["slug"]] = dict(h)
-                continue
-            if h["_rank"] > cur["_rank"]:
-                cur["action"] = h["action"]
-                cur["change_pct"] = h["change_pct"]
-                cur["_rank"] = h["_rank"]
-            cur["value"] += h["value"]
-            cur["weight"] += h["weight"]
-            cur["shares"] += h["shares"]
-        b["holders"] = list(merged.values())
-        b["total_value"] = sum(h["value"] for h in b["holders"] if h["action"] != "SOLD")
-        b["holder_count"] = len([h for h in b["holders"] if h["action"] != "SOLD"])
-    stocks = []
-    for b in buckets.values():
-        holders = [h for h in sorted(b["holders"], key=lambda x: -x["value"]) if h["action"] != "SOLD"]
-        sold_by = [h for h in b["holders"] if h["action"] == "SOLD"]
-        stocks.append({**b, "holders": holders, "sold_by": sold_by,
-                       "holder_count": len(holders)})
-    stocks = [s for s in stocks if s["holder_count"] > 0 or s["sold_by"]]
-    stocks.sort(key=lambda s: (-s["holder_count"], -s["total_value"]))
-    return stocks
+            if h["action"] == "SOLD":
+                b["_sold"] = True
+            else:
+                b["_slugs"].add(g["slug"])
+                b["_value"] += h["value"]
+    rows = [b for b in buckets.values() if b["_slugs"] or b["_sold"]]
+    rows.sort(key=lambda b: (-len(b["_slugs"]), -b["_value"]))
+    return [
+        {k: b[k] for k in ("key", "cusip", "name", "put_call", "ticker", "name_ko")}
+        for b in rows
+    ]
 
 
 def attach_tickers(gurus: list[dict], stocks: list[dict]) -> None:
@@ -969,12 +883,10 @@ def main() -> int:
     DATA_DIR.mkdir(exist_ok=True)
     print(f"SEC EDGAR 13F 수집 시작 · {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC")
     gurus = []
-    guru_data: list[tuple[dict, list[dict]]] = []
     for guru in GURUS:
         try:
-            out, asc = build_guru(guru)
+            out, _asc = build_guru(guru)
             gurus.append(out)
-            guru_data.append((out, asc))
         except Exception as e:  # noqa: BLE001 - 한 명 실패가 전체를 막지 않게
             print(f"  [error] {guru['slug']}: {e}")
 
@@ -984,16 +896,6 @@ def main() -> int:
 
     stocks = build_stocks(gurus)
     attach_tickers(gurus, stocks)
-
-    # 종목별 최근 4분기 시계열(보유 거장 수·합산 평가액·거장별 변동)
-    display_dates = sorted(
-        {h["report_date"] for g in gurus for h in g.get("quarterly_history", [])}
-    )[-HISTORY_QUARTERS:]
-    stock_history = build_stock_history(guru_data, display_dates)
-    for s in stocks:
-        s["history"] = stock_history.get(
-            s["key"], {"holder_counts": [], "total_values": [], "holders": []}
-        )
 
     # 10명 합산 4분기 추이 (거장 수가 같은 분기끼리만 증감률 계산)
     totals_by_date: dict[str, dict] = {}
@@ -1052,6 +954,7 @@ def main() -> int:
             "gurus_count": len(gurus),
             "stock_count": len(stocks),
             "quarterly_totals": quarterly_totals,
+            "cusip_alias": CUSIP_ALIAS,
             "source": "SEC EDGAR 13F-HR",
             "source_url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&type=13F-HR",
         },

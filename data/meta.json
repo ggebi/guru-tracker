@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-02T17:17:06Z",
+  "updated_at": "2026-12-02T23:32:51Z",
   "quarter": "2026 Q3",
   "quarter_ko": "2026년 3분기",
   "gurus": [
@@ -115,6 +115,11 @@
       "aum_change_pct": -0.019556107015938906
     }
   ],
+  "cusip_alias": {
+    "02079K107": "02079K305",
+    "02079K305": "02079K305",
+    "09247X101": "09247X101"
+  },
   "source": "SEC EDGAR 13F-HR",
   "source_url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&type=13F-HR"
 }
