@@ -47,6 +47,11 @@ SEC_SLEEP = 0.25          # SEC: 초당 최대 10건 → 4 req/s 로 여유
 OPENFIGI_SLEEP = 2.6      # OpenFIGI 무키 한도: 분당 25건 → 10건 배치당 2.6초
 RETRIES = 4
 
+# 최근 4분기 추이: 사이트에 그리는 분기 수 + 첫 분기 변동 계산용 직전 1개 분기
+HISTORY_QUARTERS = 4
+BASELINE_QUARTERS = 1
+TOP_HOLDINGS = 12          # 분기별로 남기는 상위 종목 수(도넛·비중 변화용)
+
 # ---------------------------------------------------------------------------
 # 추적 대상 (2026-12-01 기준 CIK·최신 13F-HR 직접 검증 완료)
 #   * 마이클 버리(Scion, 0001649339): 2025 Q3 이후 13F 공시 중단(등록 해지) → 제외
@@ -597,58 +602,90 @@ def load_period(cik: str, period: dict) -> tuple[dict, int, float, list[str]]:
     return agg, unit, med, files
 
 
-def build_guru(guru: dict) -> dict:
+def _norm_quarter(cik: str, period: dict) -> dict:
+    """한 분기의 정보 테이블을 파싱해 정규화된 보유내역과 합계를 만든다."""
+    agg, unit, med, files = load_period(cik, period)
+    total = sum(r["value"] for r in agg.values())
+    last = max([period["base"]] + period["amendments"], key=lambda f: f["filing_date"])
+    positions = {}
+    for key, r in agg.items():
+        positions[key] = {
+            "cusip": r["cusip"],
+            "put_call": r["put_call"],
+            "title": r["title"],
+            "name": r["name"].title() if r["name"].isupper() else r["name"],
+            "shares": int(round(r["shares"])),
+            "value": int(round(r["value"])),
+            "weight": round((r["value"] / total * 100) if total else 0.0, 2),
+        }
+    return {
+        "report_date": period["report_date"],
+        "quarter": quarter_label(period["report_date"]),
+        "quarter_ko": quarter_label_ko(period["report_date"]),
+        "filing_date": last["filing_date"],
+        "form": last["form"],
+        "accession": last["accession"],
+        "amended": bool(period["amendments"]),
+        "xml_file": ", ".join(files),
+        "total_value": int(round(total)),
+        "value_unit": "dollars" if unit == 1 else "thousands",
+        "implied_median_price": med,
+        "position_count": len([1 for r in agg.values() if r["shares"] > 0]),
+        "positions": positions,
+    }
+
+
+def build_guru(guru: dict) -> tuple[dict, list[dict]]:
+    """최신 분기 상세 + 최근 4분기 시계열을 만든다.
+
+    변동(NEW/ADD/REDUCE/SOLD) 표시가 정확하도록 표시할 4개 분기보다
+    한 분기 더 앞선 공시까지 읽어 기준점으로 쓴다.
+    반환: (guru dict, [오래된 분기 → 최신 분기] 원본 positions 포함 목록)
+    """
     cik = guru["cik"]
     print(f"- {guru['name_ko']} ({guru['name_en']}) CIK {cik}")
     sec_name, periods = quarterly_filings(cik)
     if not periods:
         raise RuntimeError(f"{cik}: 13F-HR 없음")
-    latest = periods[0]
-    prev = periods[1] if len(periods) > 1 else None
 
-    cur, unit, med_price, used_files = load_period(cik, latest)
-
-    prev_agg: dict[tuple[str, str], dict] = {}
-    prev_files: list[str] = []
-    if prev:
-        prev_agg, _, _, prev_files = load_period(cik, prev)
-
-    latest_filing = max(
-        [latest["base"]] + latest["amendments"], key=lambda f: f["filing_date"]
-    )
-
-    total = sum(r["value"] for r in cur.values())
-    prev_total = sum(r["value"] for r in prev_agg.values()) if prev_agg else 0.0
+    need = HISTORY_QUARTERS + BASELINE_QUARTERS
+    quarters = [_norm_quarter(cik, p) for p in periods[:need]]
+    latest = quarters[0]
+    prev = quarters[1] if len(quarters) > 1 else None
+    cur = latest["positions"]
+    prev_pos = prev["positions"] if prev else {}
+    total = latest["total_value"]
+    prev_total = prev["total_value"] if prev else 0.0
 
     holdings = []
     for key, r in cur.items():
-        p = prev_agg.get(key)
+        p = prev_pos.get(key)
         psh = p["shares"] if p else 0.0
         action, chg = change_label(psh, r["shares"])
         holdings.append(
             {
                 "cusip": r["cusip"],
-                "name": r["name"].title() if r["name"].isupper() else r["name"],
+                "name": r["name"],
                 "title": r["title"],
                 "put_call": r["put_call"] or None,
                 "shares": r["shares"],
                 "value": r["value"],
-                "weight": (r["value"] / total * 100) if total else 0.0,
+                "weight": r["weight"],
                 "prev_shares": psh,
-                "prev_value": p["value"] if p else 0.0,
-                "prev_weight": (p["value"] / prev_total * 100) if (p and prev_total) else 0.0,
+                "prev_value": p["value"] if p else 0,
+                "prev_weight": p["weight"] if p else 0,
                 "action": action,
-                "change_pct": chg,
+                "change_pct": round(chg, 2) if chg is not None else None,
                 "change_shares": r["shares"] - psh,
             }
         )
-    for key, p in prev_agg.items():
+    for key, p in prev_pos.items():
         if key in cur:
             continue
         holdings.append(
             {
                 "cusip": p["cusip"],
-                "name": p["name"].title() if p["name"].isupper() else p["name"],
+                "name": p["name"],
                 "title": p["title"],
                 "put_call": p["put_call"] or None,
                 "shares": 0.0,
@@ -656,7 +693,7 @@ def build_guru(guru: dict) -> dict:
                 "weight": 0.0,
                 "prev_shares": p["shares"],
                 "prev_value": p["value"],
-                "prev_weight": (p["value"] / prev_total * 100) if prev_total else 0.0,
+                "prev_weight": p["weight"],
                 "action": "SOLD",
                 "change_pct": -100.0,
                 "change_shares": -p["shares"],
@@ -668,38 +705,165 @@ def build_guru(guru: dict) -> dict:
     for h in holdings:
         counts[h["action"]] += 1
 
+    # ---- 분기별 매매 카운트 (바로 앞 분기와 비교) ----
+    asc = quarters[::-1]
+    disp = asc[-HISTORY_QUARTERS:]
+    disp_dates = [q["report_date"] for q in disp]
+    for i, q in enumerate(asc):
+        q["counts"] = None
+        if i == 0:
+            continue
+        p = asc[i - 1]
+        c = {"NEW": 0, "ADD": 0, "REDUCE": 0, "HOLD": 0, "SOLD": 0}
+        for key, r in q["positions"].items():
+            pp = p["positions"].get(key)
+            a, _ = change_label(pp["shares"] if pp else 0.0, r["shares"])
+            c[a] += 1
+        for key in p["positions"]:
+            if key not in q["positions"]:
+                c["SOLD"] += 1
+        q["counts"] = c
+
+    # ---- 최근 4분기 시계열 (오래된 분기 → 최신) ----
+    quarterly_history = []
+    for i, q in enumerate(asc):
+        if q["report_date"] not in disp_dates:
+            continue
+        p = asc[i - 1] if i > 0 else None
+        top = sorted(q["positions"].values(), key=lambda r: -r["value"])[:TOP_HOLDINGS]
+        quarterly_history.append(
+            {
+                "report_date": q["report_date"],
+                "quarter": q["quarter"],
+                "quarter_ko": q["quarter_ko"],
+                "filing_date": q["filing_date"],
+                "form": q["form"],
+                "amended": q["amended"],
+                "total_value": q["total_value"],
+                "prev_total_value": p["total_value"] if p else None,
+                "aum_change_pct": (
+                    (q["total_value"] / p["total_value"] - 1) * 100
+                    if (p and p["total_value"])
+                    else None
+                ),
+                "position_count": q["position_count"],
+                "counts": q["counts"],
+                "top": [
+                    {k: t[k] for k in ("cusip", "put_call", "name", "title", "shares", "value", "weight")}
+                    for t in top
+                ],
+            }
+        )
+
+    def series_of(key: tuple[str, str]) -> dict:
+        # quarterly_history 와 같은 순서(오래된 분기 → 최신)의 4개 값
+        s = {"shares": [], "value": [], "weight": []}
+        for q in disp:
+            r = q["positions"].get(key)
+            s["shares"].append(int(round(r["shares"])) if r else 0)
+            s["value"].append(int(round(r["value"])) if r else 0)
+            s["weight"].append(round(r["weight"], 2) if r else 0)
+        return s
+
+    for h in holdings:
+        h["series"] = series_of((h["cusip"], h["put_call"] or ""))
+
     out = {
         **{k: guru[k] for k in ("slug", "name_ko", "name_en", "fund_ko", "fund_en", "cik")},
         "sec_name": sec_name,
         "report_date": latest["report_date"],
-        "filing_date": latest_filing["filing_date"],
-        "form": latest_filing["form"],
-        "quarter": quarter_label(latest["report_date"]),
-        "quarter_ko": quarter_label_ko(latest["report_date"]),
+        "filing_date": latest["filing_date"],
+        "form": latest["form"],
+        "quarter": latest["quarter"],
+        "quarter_ko": latest["quarter_ko"],
         "prev_report_date": prev["report_date"] if prev else None,
-        "prev_quarter": quarter_label(prev["report_date"]) if prev else None,
-        "prev_quarter_ko": quarter_label_ko(prev["report_date"]) if prev else None,
+        "prev_quarter": prev["quarter"] if prev else None,
+        "prev_quarter_ko": prev["quarter_ko"] if prev else None,
         "filing_url": (
             "https://www.sec.gov/Archives/edgar/data/"
-            f"{int(cik)}/{latest_filing['accession'].replace('-', '')}/"
+            f"{int(cik)}/{latest['accession'].replace('-', '')}/"
         ),
         "total_value": total,
         "prev_total_value": prev_total,
         "aum_change_pct": ((total / prev_total - 1) * 100) if prev_total else None,
-        "value_unit": "dollars" if unit == 1 else "thousands",
-        "implied_median_price": med_price,
-        "xml_file": ", ".join(used_files),
-        "prev_xml_file": ", ".join(prev_files),
-        "amended": bool(latest["amendments"]),
-        "position_count": len([h for h in holdings if h["action"] != "SOLD"]),
+        "value_unit": latest["value_unit"],
+        "implied_median_price": latest["implied_median_price"],
+        "xml_file": latest["xml_file"],
+        "prev_xml_file": prev["xml_file"] if prev else "",
+        "amended": latest["amended"],
+        "position_count": latest["position_count"],
         "counts": counts,
         "holdings": holdings,
+        "quarterly_history": quarterly_history,
     }
     print(
         f"  {out['quarter']} · ${total/1e9:,.1f}B · {out['position_count']}종목 · "
-        f"단위 {'달러' if unit==1 else '천달러'}(주당 ${med_price}) · "
-        f"NEW {counts['NEW']} ADD {counts['ADD']} REDUCE {counts['REDUCE']} SOLD {counts['SOLD']}"
+        f"단위 {'달러' if latest['value_unit'] == 'dollars' else '천달러'} · "
+        f"NEW {counts['NEW']} ADD {counts['ADD']} REDUCE {counts['REDUCE']} SOLD {counts['SOLD']} · "
+        f"시계열 {len(quarterly_history)}분기"
     )
+    return out, asc
+
+
+def build_stock_history(
+    guru_data: list[tuple[dict, list[dict]]], display_dates: list[str]
+) -> dict[str, dict]:
+    """종목별 최근 4분기 시계열.
+
+    같은 종목의 클래스(A/C 등)는 CUSIP_ALIAS 로 한 줄로 합친다.
+    저장 형태(용량을 아끼려고 분기 라벨은 meta.quarterly_totals 에 한 번만 둔다):
+
+        "history": {
+          "holder_counts": [분기별 보유 거장 수],       # display_dates 순서
+          "total_values":  [분기별 합산 평가액($)],
+          "holders": [{"slug": .., "shares": [4], "value": [4], "weight": [4]}]
+        }
+
+    거장별 NEW/ADD/REDUCE/SOLD 는 shares 배열의 앞 분기 비교로 화면에서 계산한다.
+    """
+    by_key: dict[str, dict] = {}
+    for guru, asc in guru_data:
+        for q in asc:
+            date = q["report_date"]
+            if date not in display_dates:
+                continue
+            for (cusip, put_call), r in q["positions"].items():
+                key = CUSIP_ALIAS.get(cusip, cusip) + (("|" + put_call) if put_call else "")
+                slot = by_key.setdefault(key, {})
+                acc = slot.setdefault(guru["slug"], {})
+                cur = acc.setdefault(date, {"shares": 0.0, "value": 0.0, "weight": 0.0})
+                cur["shares"] += r["shares"]
+                cur["value"] += r["value"]
+                cur["weight"] += r["weight"]
+
+    out: dict[str, dict] = {}
+    for key, by_slug in by_key.items():
+        holders = []
+        for slug, dates in by_slug.items():
+            shares = [int(round(dates.get(d, {}).get("shares", 0))) for d in display_dates]
+            if not any(shares):
+                continue
+            holders.append(
+                {
+                    "slug": slug,
+                    "shares": shares,
+                    "value": [int(round(dates.get(d, {}).get("value", 0))) for d in display_dates],
+                    "weight": [round(dates.get(d, {}).get("weight", 0), 2) for d in display_dates],
+                }
+            )
+        if not holders:
+            continue
+        holders.sort(key=lambda h: (-h["value"][-1], -h["shares"][-1]))
+        holder_counts, total_values = [], []
+        for i in range(len(display_dates)):
+            live = [h for h in holders if h["shares"][i] > 0]
+            holder_counts.append(len(live))
+            total_values.append(int(round(sum(h["value"][i] for h in live))))
+        out[key] = {
+            "holder_counts": holder_counts,
+            "total_values": total_values,
+            "holders": holders,
+        }
     return out
 
 
@@ -773,12 +937,21 @@ def attach_tickers(gurus: list[dict], stocks: list[dict]) -> None:
         for h in g["holdings"]:
             if h["cusip"]:
                 names.setdefault(h["cusip"], {"name": h["name"]})
+        for q in g.get("quarterly_history", []):
+            for t in q.get("top", []):
+                if t["cusip"]:
+                    names.setdefault(t["cusip"], {"name": t["name"]})
     lookup = build_ticker_lookup(names, USE_FIGI)
     for g in gurus:
         for h in g["holdings"]:
             info = lookup.get(h["cusip"], {})
             h["ticker"] = info.get("ticker") or ""
             h["name_ko"] = info.get("name_ko") or ""
+        for q in g.get("quarterly_history", []):
+            for t in q.get("top", []):
+                info = lookup.get(t["cusip"], {})
+                t["ticker"] = info.get("ticker") or ""
+                t["name_ko"] = info.get("name_ko") or ""
     for s in stocks:
         info = lookup.get(s["cusip"], {})
         s["ticker"] = info.get("ticker") or ""
@@ -796,9 +969,12 @@ def main() -> int:
     DATA_DIR.mkdir(exist_ok=True)
     print(f"SEC EDGAR 13F 수집 시작 · {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC")
     gurus = []
+    guru_data: list[tuple[dict, list[dict]]] = []
     for guru in GURUS:
         try:
-            gurus.append(build_guru(guru))
+            out, asc = build_guru(guru)
+            gurus.append(out)
+            guru_data.append((out, asc))
         except Exception as e:  # noqa: BLE001 - 한 명 실패가 전체를 막지 않게
             print(f"  [error] {guru['slug']}: {e}")
 
@@ -808,6 +984,50 @@ def main() -> int:
 
     stocks = build_stocks(gurus)
     attach_tickers(gurus, stocks)
+
+    # 종목별 최근 4분기 시계열(보유 거장 수·합산 평가액·거장별 변동)
+    display_dates = sorted(
+        {h["report_date"] for g in gurus for h in g.get("quarterly_history", [])}
+    )[-HISTORY_QUARTERS:]
+    stock_history = build_stock_history(guru_data, display_dates)
+    for s in stocks:
+        s["history"] = stock_history.get(
+            s["key"], {"holder_counts": [], "total_values": [], "holders": []}
+        )
+
+    # 10명 합산 4분기 추이 (거장 수가 같은 분기끼리만 증감률 계산)
+    totals_by_date: dict[str, dict] = {}
+    for g in gurus:
+        for h in g.get("quarterly_history", []):
+            e = totals_by_date.setdefault(
+                h["report_date"],
+                {
+                    "report_date": h["report_date"],
+                    "quarter": h["quarter"],
+                    "quarter_ko": h["quarter_ko"],
+                    "total_value": 0.0,
+                    "position_count": 0,
+                    "gurus_count": 0,
+                },
+            )
+            e["total_value"] += h["total_value"]
+            e["position_count"] += h["position_count"]
+            e["gurus_count"] += 1
+    quarterly_totals = [totals_by_date[d] for d in sorted(totals_by_date)]
+    for i, e in enumerate(quarterly_totals):
+        p = quarterly_totals[i - 1] if i else None
+        e["aum_change_pct"] = (
+            (e["total_value"] / p["total_value"] - 1) * 100
+            if (p and p["total_value"] and p["gurus_count"] == e["gurus_count"])
+            else None
+        )
+    if quarterly_totals:
+        print(
+            "\n합산 추이: "
+            + " → ".join(
+                f"{e['quarter']} ${e['total_value']/1e9:,.1f}B" for e in quarterly_totals
+            )
+        )
 
     quarters = sorted({g["quarter"] for g in gurus})
     latest_quarter = max(quarters, key=lambda q: (q.split()[0], q.split()[-1]))
@@ -831,6 +1051,7 @@ def main() -> int:
             "total_value": sum(g["total_value"] for g in gurus),
             "gurus_count": len(gurus),
             "stock_count": len(stocks),
+            "quarterly_totals": quarterly_totals,
             "source": "SEC EDGAR 13F-HR",
             "source_url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&type=13F-HR",
         },

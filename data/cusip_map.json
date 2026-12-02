@@ -4716,6 +4716,11 @@
 "ticker": "JOE",
 "type": "Common Stock"
 },
+"79466L302": {
+"name": "SALESFORCE INC",
+"ticker": "CRM",
+"type": "Common Stock"
+},
 "80004C200": {
 "name": "SANDISK CORP",
 "ticker": "SNDK",
@@ -4780,6 +4785,11 @@
 "name": "SEAPORT ENTERTAINMENT GROUP",
 "ticker": "SEG",
 "type": "Common Stock"
+},
+"81369Y605": {
+"name": "SS FINANCIAL SELECT SECTOR",
+"ticker": "XLF",
+"type": "ETP"
 },
 "816300107": {
 "name": "SELECTIVE INSURANCE GROUP",

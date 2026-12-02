@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-11-30T18:56:46Z",
+  "updated_at": "2026-12-02T17:17:06Z",
   "quarter": "2026 Q3",
   "quarter_ko": "2026년 3분기",
   "gurus": [
@@ -74,9 +74,47 @@
       "report_date": "2026-09-30"
     }
   ],
-  "total_value": 461516150374.0,
+  "total_value": 461516150374,
   "gurus_count": 10,
   "stock_count": 1278,
+  "quarterly_totals": [
+    {
+      "report_date": "2025-12-31",
+      "quarter": "2025 Q4",
+      "quarter_ko": "2025년 4분기",
+      "total_value": 423045787846.0,
+      "position_count": 1315,
+      "gurus_count": 10,
+      "aum_change_pct": null
+    },
+    {
+      "report_date": "2026-03-31",
+      "quarter": "2026 Q1",
+      "quarter_ko": "2026년 1분기",
+      "total_value": 384540555250.0,
+      "position_count": 1258,
+      "gurus_count": 10,
+      "aum_change_pct": -9.101906626243716
+    },
+    {
+      "report_date": "2026-06-30",
+      "quarter": "2026 Q2",
+      "quarter_ko": "2026년 2분기",
+      "total_value": 461606422620.0,
+      "position_count": 1292,
+      "gurus_count": 10,
+      "aum_change_pct": 20.041024624801263
+    },
+    {
+      "report_date": "2026-09-30",
+      "quarter": "2026 Q3",
+      "quarter_ko": "2026년 3분기",
+      "total_value": 461516150374.0,
+      "position_count": 1237,
+      "gurus_count": 10,
+      "aum_change_pct": -0.019556107015938906
+    }
+  ],
   "source": "SEC EDGAR 13F-HR",
   "source_url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&type=13F-HR"
 }

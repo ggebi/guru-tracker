@@ -117,6 +117,522 @@
     return data;
   }
 
+  /* ---------------- 최근 4분기 추이 차트 (외부 라이브러리 없는 순수 SVG) ---------------- */
+  const quarters = () => (state.data && state.data.meta.quarterly_totals) || [];
+
+  /* "2026 Q3" → "26Q3" (축 라벨용) */
+  function qShort(t) {
+    const p = String((t && t.report_date) || "").split("-");
+    if (p.length < 2) return "";
+    return `${p[0].slice(2)}Q${Math.ceil(Number(p[1]) / 3)}`;
+  }
+
+  const chartHosts = new WeakMap();
+  const chartRO =
+    typeof ResizeObserver === "function"
+      ? new ResizeObserver((entries) => {
+          entries.forEach((en) => {
+            const draw = chartHosts.get(en.target);
+            const w = Math.round(en.target.clientWidth);
+            if (!draw || !w || en.target._cw === w) return;
+            en.target._cw = w;
+            draw();
+          });
+        })
+      : null;
+
+  function mountChart(host, draw) {
+    if (!host) return;
+    chartHosts.set(host, draw);
+    if (chartRO && !host._observed) {
+      chartRO.observe(host);
+      host._observed = true;
+    }
+    host._cw = Math.round(host.clientWidth);
+    draw();
+  }
+
+  const gid = (() => {
+    let n = 0;
+    return () => `g13f-grad-${++n}`;
+  })();
+
+  const tipText = (...lines) => lines.filter(Boolean).join("\n");
+
+  /* 막대(값) + 라인(건수) 두 패널 차트 — 4분기 AUM·종목 수, 종목 평가액·보유 거장 수 */
+  function dualPanelChart(host, opts) {
+    const items = opts.items || [];
+    if (!items.length) {
+      host.innerHTML = "";
+      return;
+    }
+    const W = Math.max(220, Math.round(host.clientWidth || 320));
+    const H = opts.height || 196;
+    const padL = 8;
+    const padR = 8;
+    const padT = 26;
+    const padB = 22;
+    const gap = 10;
+    const innerW = W - padL - padR;
+    const n = items.length;
+    const step = innerW / n;
+    const cx = (i) => padL + step * i + step / 2;
+    const bw = Math.max(14, Math.min(54, step * 0.46));
+    const zone = H - padT - padB - gap;
+    const barH = Math.round(zone * 0.64);
+    const lineH = zone - barH;
+    const baseY = padT + barH;
+    const vmax = Math.max(...items.map((d) => d.bar || 0), 1) * 1.12;
+    const yBar = (v) => baseY - (Math.max(0, v) / vmax) * barH;
+    const lvals = items.map((d) => d.line).filter((v) => v != null);
+    const lmin = lvals.length ? Math.min(...lvals) : 0;
+    const lmax = lvals.length ? Math.max(...lvals) : 1;
+    const lineTop = baseY + gap;
+    const yLine = (v) => {
+      const t = lmax === lmin ? 0.5 : (v - lmin) / (lmax - lmin);
+      return lineTop + 9 + (1 - t) * Math.max(4, lineH - 18);
+    };
+    const barFmt = opts.barFmt || ((v) => fmtUsd(v));
+
+    const bars = items
+      .map((d, i) => {
+        const y = yBar(d.bar);
+        return `<rect x="${(cx(i) - bw / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(
+          1
+        )}" height="${Math.max(2, baseY - y).toFixed(1)}" rx="5" class="c-bar${
+          i === n - 1 ? " is-now" : ""
+        }"/>`;
+      })
+      .join("");
+    const barVals = items
+      .map(
+        (d, i) =>
+          `<text x="${cx(i).toFixed(1)}" y="${(yBar(d.bar) - 7).toFixed(
+            1
+          )}" text-anchor="middle" class="c-val">${esc(barFmt(d.bar))}</text>`
+      )
+      .join("");
+    const dots = items
+      .map((d, i) => {
+        const v = d.line == null ? 0 : d.line;
+        const y = yLine(v);
+        return `<circle cx="${cx(i).toFixed(1)}" cy="${y.toFixed(1)}" r="3.4" class="c-dot"/><text x="${cx(
+          i
+        ).toFixed(1)}" y="${(y - 8).toFixed(1)}" text-anchor="middle" class="c-lnum">${
+          d.line == null ? "—" : esc(String(d.line))
+        }</text>`;
+      })
+      .join("");
+    const xLabels = items
+      .map(
+        (d, i) =>
+          `<text x="${cx(i).toFixed(1)}" y="${H - 5}" text-anchor="middle" class="c-x${
+            i === n - 1 ? " is-now" : ""
+          }">${esc(d.label)}</text>`
+      )
+      .join("");
+    const hits = items
+      .map(
+        (d, i) =>
+          `<rect x="${(padL + step * i).toFixed(1)}" y="${padT - 14}" width="${step.toFixed(
+            1
+          )}" height="${H - padT + 14 - padB}" class="c-hit" data-tip="${esc(d.tip || "")}"/>`
+      )
+      .join("");
+
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(
+      opts.aria || "최근 4분기 추이"
+    )}">
+      <line x1="${padL}" x2="${W - padR}" y1="${baseY}" y2="${baseY}" class="c-axis"/>
+      <line x1="${padL}" x2="${W - padR}" y1="${(lineTop + lineH / 2).toFixed(
+        1
+      )}" y2="${(lineTop + lineH / 2).toFixed(1)}" class="c-grid"/>
+      <polyline class="c-line" points="${items
+        .map((d, i) => `${cx(i).toFixed(1)},${yLine(d.line == null ? 0 : d.line).toFixed(1)}`)
+        .join(" ")}"/>
+      ${dots}${bars}${barVals}${xLabels}${hits}
+    </svg>`;
+  }
+
+  /* 합산 AUM 추이 — 영역 + 라인 (0이 아닌 구간 축 + 축 눈금) */
+  function areaChart(host, opts) {
+    const items = opts.items || [];
+    if (!items.length) {
+      host.innerHTML = "";
+      return;
+    }
+    const W = Math.max(240, Math.round(host.clientWidth || 320));
+    const H = opts.height || 188;
+    const padL = 46;
+    const padR = 14;
+    const padT = 30;
+    const padB = 24;
+    const iw = W - padL - padR;
+    const ih = H - padT - padB;
+    const n = items.length;
+    const step = n > 1 ? iw / (n - 1) : 0;
+    const cx = (i) => (n > 1 ? padL + step * i : padL + iw / 2);
+    const vals = items.map((d) => d.value || 0);
+    const vmax0 = Math.max(...vals);
+    const vmin0 = Math.min(...vals);
+    const span = vmax0 - vmin0;
+    /* 값이 거의 같은 구간은 0이 아닌 구간으로 확대해 변화가 보이게 하고,
+       왼쪽 눈금으로 실제 구간을 밝힌다 */
+    const lo = span > 0 ? vmin0 - span * 0.45 : vmin0 * 0.96;
+    const hi = span > 0 ? vmax0 + span * 0.2 : vmax0 * 1.04 || 1;
+    const y = (v) => padT + ih - ((Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)) * ih;
+    const pts = items.map((d, i) => `${cx(i).toFixed(1)},${y(d.value).toFixed(1)}`);
+    const grad = gid();
+    const area = `M ${cx(0).toFixed(1)},${(padT + ih).toFixed(1)} L ${pts.join(" L ")} L ${cx(
+      n - 1
+    ).toFixed(1)},${(padT + ih).toFixed(1)} Z`;
+    const gridVals = [hi, lo + (hi - lo) / 2, lo];
+    const grid = gridVals
+      .map(
+        (gv) =>
+          `<line class="c-grid" x1="${padL}" x2="${W - padR}" y1="${y(gv).toFixed(
+            1
+          )}" y2="${y(gv).toFixed(1)}"/><text class="c-y" x="${padL - 8}" y="${(y(gv) + 3.5).toFixed(
+            1
+          )}" text-anchor="end">${esc(opts.fmt(gv))}</text>`
+      )
+      .join("");
+    const dots = items
+      .map((d, i) => `<circle class="c-dot" cx="${cx(i).toFixed(1)}" cy="${y(d.value).toFixed(1)}" r="4"/>`)
+      .join("");
+    const labels = items
+      .map((d, i) => {
+        const lx = Math.min(Math.max(cx(i), padL + 26), W - padR - 26);
+        return `<text class="c-val" x="${lx.toFixed(1)}" y="${(y(d.value) - 11).toFixed(
+          1
+        )}" text-anchor="middle">${esc(opts.fmt(d.value))}</text>`;
+      })
+      .join("");
+    const xl = items
+      .map(
+        (d, i) =>
+          `<text class="c-x${i === n - 1 ? " is-now" : ""}" x="${cx(i).toFixed(1)}" y="${
+            H - 5
+          }" text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}">${esc(d.label)}</text>`
+      )
+      .join("");
+    const hits = items
+      .map((d, i) => {
+        const w = n > 1 ? step : iw;
+        const x = n > 1 ? Math.max(padL, cx(i) - w / 2) : padL;
+        return `<rect class="c-hit" x="${x.toFixed(1)}" y="${padT - 16}" width="${Math.min(
+          w,
+          W - padR - x
+        ).toFixed(1)}" height="${H - padT + 16 - padB}" data-tip="${esc(d.tip || "")}"/>`;
+      })
+      .join("");
+
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(
+      opts.aria || "합산 운용자산 추이"
+    )}">
+      <defs><linearGradient id="${grad}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="currentColor" stop-opacity="0.32"/>
+        <stop offset="100%" stop-color="currentColor" stop-opacity="0"/>
+      </linearGradient></defs>
+      ${grid}
+      <path d="${area}" fill="url(#${grad})"/>
+      <polyline class="c-line" points="${pts.join(" ")}"/>
+      ${dots}${labels}${xl}${hits}
+    </svg>`;
+  }
+
+  /* 차트·도넛 공통 툴팁 */
+  let tipEl = null;
+  function ensureTip() {
+    if (!tipEl) {
+      tipEl = document.createElement("div");
+      tipEl.className = "chart-tip";
+      tipEl.setAttribute("role", "status");
+      tipEl.hidden = true;
+      document.body.appendChild(tipEl);
+    }
+    return tipEl;
+  }
+  function hideTip() {
+    if (tipEl) tipEl.hidden = true;
+  }
+  function showTip(text, x, y) {
+    if (!text) {
+      hideTip();
+      return;
+    }
+    const el = ensureTip();
+    el.innerHTML = text
+      .split("\n")
+      .map((l, i) => `<span class="${i === 0 ? "tt-h" : "tt-r"}">${esc(l)}</span>`)
+      .join("");
+    el.hidden = false;
+    const r = el.getBoundingClientRect();
+    const left = Math.max(8, Math.min(x - r.width / 2, window.innerWidth - r.width - 8));
+    const top = Math.max(8, Math.min(y - r.height - 12, window.innerHeight - r.height - 8));
+    el.style.left = `${Math.round(left)}px`;
+    el.style.top = `${Math.round(top)}px`;
+  }
+
+  /* 합산 AUM 4분기 추이 카드 */
+  function renderAggregate() {
+    const host = $("#aggTrendChart");
+    if (!host) return;
+    const qs = quarters();
+    const kpis = $("#aggTrendKpis");
+    const foot = $("#aggTrendFoot");
+    if (!qs.length) {
+      host.innerHTML = "";
+      if (kpis) kpis.innerHTML = "";
+      return;
+    }
+    const first = qs[0];
+    const last = qs[qs.length - 1];
+    const chg = first.total_value ? (last.total_value / first.total_value - 1) * 100 : null;
+    const items = qs.map((q) => ({
+      label: qShort(q),
+      value: q.total_value,
+      tip: tipText(
+        `${q.quarter_ko} 공시 기준`,
+        `합산 ${fmtUsd(q.total_value)}`,
+        q.aum_change_pct != null ? `전분기 ${fmtPct(q.aum_change_pct)}` : "",
+        `${nf0.format(q.position_count)}포지션 · 거장 ${q.gurus_count}명`
+      ),
+    }));
+    if (kpis)
+      kpis.innerHTML = `
+        <span class="kpi"><span>최신 합산</span><strong class="num">${fmtUsd(last.total_value)}</strong></span>
+        <span class="kpi"><span>4분기 변화</span><strong class="num chg ${chgClass(chg)}">${
+        chg == null ? "—" : fmtPct(chg)
+      }</strong></span>
+        <span class="kpi"><span>최신 포지션</span><strong class="num">${nf0.format(
+          last.position_count
+        )}</strong></span>`;
+    /* 공시 범위가 중간에 넓어진 거장(예: 신설 법인 전환)은 합산 증가분에 일부만 반영된다고 밝힌다 */
+    const partial = (state.data.gurus || [])
+      .map((g) => ({ g, h: g.quarterly_history || [] }))
+      .filter(({ h }) => h.length > 1 && h[0].total_value > 0)
+      .map(({ g, h }) => {
+        for (let i = 1; i < h.length; i++) {
+          if (h[i].total_value > h[i - 1].total_value * 3) return { g, q: h[i].quarter_ko };
+        }
+        return null;
+      })
+      .filter(Boolean);
+    if (foot)
+      foot.innerHTML =
+        `<span>${esc(first.quarter)} → ${esc(last.quarter)}</span><span>분기말 보유분 · 13F는 분기 종료 후 45일 내 공시</span>` +
+        partial
+          .map(
+            (p) =>
+              `<span class="foot-note">※ ${esc(p.g.name_ko)}(${esc(
+                p.g.fund_ko
+              )})은 ${esc(p.q)} 공시부터 전 포트폴리오를 보고해 그 이전 분기 합산에는 일부만 반영됩니다.</span>`
+          )
+          .join("");
+    mountChart(host, () =>
+      areaChart(host, {
+        items,
+        height: 188,
+        fmt: (v) => fmtUsd(v),
+        aria: `거장 ${last.gurus_count}명 합산 운용자산 ${first.quarter}부터 ${last.quarter}까지 추이`,
+      })
+    );
+  }
+
+  /* 거장 드로어: 4분기 AUM·종목 수 추이 */
+  function guruTrendHtml(g) {
+    const hist = g.quarterly_history || [];
+    if (hist.length < 2) return "";
+    const first = hist[0];
+    const last = hist[hist.length - 1];
+    const aum4 = first.total_value ? (last.total_value / first.total_value - 1) * 100 : null;
+    return `<div class="trend-block">
+      <div class="trend-block-head">
+        <p class="mini-section-title">최근 4분기 추이 <span>운용자산 · 보유 종목 수</span></p>
+        <div class="chart-legend"><span class="cl cl-bar">운용자산</span><span class="cl cl-line">종목 수</span></div>
+      </div>
+      <div class="trend-chart" id="guruTrendChart"></div>
+      <div class="qdelta">
+        <span>${esc(first.quarter)} <b class="num">${fmtUsd(first.total_value)}</b></span>
+        <span class="qd-arrow" aria-hidden="true">→</span>
+        <span>${esc(last.quarter)} <b class="num">${fmtUsd(last.total_value)}</b>
+          <span class="chg ${chgClass(aum4)}">${aum4 == null ? "" : fmtPct(aum4)}</span></span>
+        <span class="qdelta-sub">보유 ${nf0.format(first.position_count)} → ${nf0.format(
+      last.position_count
+    )}종목</span>
+      </div>
+    </div>`;
+  }
+
+  function renderGuruTrend(g) {
+    const host = $("#guruTrendChart");
+    if (!host) return;
+    const hist = g.quarterly_history || [];
+    const items = hist.map((h) => ({
+      label: qShort(h),
+      bar: h.total_value,
+      line: h.position_count,
+      tip: tipText(
+        `${h.quarter_ko} 말`,
+        fmtUsd(h.total_value) + (h.aum_change_pct != null ? ` (전분기 ${fmtPct(h.aum_change_pct)})` : ""),
+        `${nf0.format(h.position_count)}종목` +
+          (h.counts
+            ? ` · 신규 ${h.counts.NEW} · 추가 ${h.counts.ADD} · 축소 ${h.counts.REDUCE} · 전량매도 ${h.counts.SOLD}`
+            : "")
+      ),
+    }));
+    mountChart(host, () =>
+      dualPanelChart(host, {
+        items,
+        height: 196,
+        barFmt: (v) => fmtUsd(v),
+        aria: `${g.name_ko} 최근 4분기 운용자산과 보유 종목 수 추이`,
+      })
+    );
+  }
+
+  /* 거장 드로어: 종목별 4분기 비중 변화 (확대/축소 TOP) */
+  function weightShiftHtml(g) {
+    const hist = g.quarterly_history || [];
+    if (hist.length < 2) return "";
+    const rows = g.holdings
+      .map((h) => {
+        const s = h.series;
+        if (!s || !s.weight || s.weight.length < 2) return null;
+        const delta = (s.weight[s.weight.length - 1] || 0) - (s.weight[0] || 0);
+        return { h, s, delta };
+      })
+      .filter(Boolean);
+    const up = rows.filter((r) => r.delta > 0.15).sort((a, b) => b.delta - a.delta).slice(0, 4);
+    const down = rows.filter((r) => r.delta < -0.15).sort((a, b) => a.delta - b.delta).slice(0, 4);
+    if (!up.length && !down.length) return "";
+
+    const list = (arr, cls) =>
+      arr
+        .map(({ h, s, delta }) => {
+          const w = s.weight;
+          const max = Math.max(...w, 0.001);
+          const bars = w
+            .map(
+              (v, i) =>
+                `<i class="${i === w.length - 1 ? "is-now" : ""}" style="height:${Math.max(
+                  v > 0 ? 10 : 3,
+                  (v / max) * 100
+                ).toFixed(0)}%"></i>`
+            )
+            .join("");
+          const tip = tipText(
+            displayName(h) + (h.ticker ? ` · ${h.ticker}` : ""),
+            hist.map((q, i) => `${qShort(q)} ${weightLabel(w[i] || 0)}`).join(" · "),
+            `주식수 ${(s.shares || []).map((v) => (v ? fmtShares(v) : "0")).join(" → ")}`
+          );
+          return `<li class="ws-row" data-tip="${esc(tip)}">
+            <span class="ws-name">${esc(displayName(h))}${h.ticker ? `<span class="tk">${esc(h.ticker)}</span>` : ""}</span>
+            <span class="spark" aria-hidden="true">${bars}</span>
+            <span class="ws-delta ${cls}">${delta > 0 ? "+" : ""}${delta.toFixed(1)}pp</span>
+          </li>`;
+        })
+        .join("");
+    return `<div class="trend-block">
+      <p class="mini-section-title">최근 4분기 비중 변화 <span>${esc(hist[0].quarter)} → ${esc(
+      hist[hist.length - 1].quarter
+    )} (비중 %p)</span></p>
+      <div class="wshift">
+        <div class="ws-col"><h4>비중 확대</h4><ul>${
+          up.length ? list(up, "up") : `<li class="ws-empty">확대된 종목이 없습니다</li>`
+        }</ul></div>
+        <div class="ws-col"><h4>비중 축소</h4><ul>${
+          down.length ? list(down, "down") : `<li class="ws-empty">축소된 종목이 없습니다</li>`
+        }</ul></div>
+      </div>
+    </div>`;
+  }
+
+  /* 종목 모달: 4분기 보유 추이 차트 */
+  function renderStockTrend(s) {
+    const host = $("#stockTrendChart");
+    if (!host) return;
+    const hist = s.history || {};
+    const qs = quarters();
+    if (!qs.length || !hist.total_values) return;
+    const items = qs.map((q, i) => ({
+      label: qShort(q),
+      bar: (hist.total_values || [])[i] || 0,
+      line: (hist.holder_counts || [])[i] || 0,
+      tip: tipText(
+        `${q.quarter_ko} 공시 기준`,
+        `합산 ${fmtUsd((hist.total_values || [])[i] || 0)}`,
+        `보유 거장 ${(hist.holder_counts || [])[i] || 0}명`
+      ),
+    }));
+    mountChart(host, () =>
+      dualPanelChart(host, {
+        items,
+        height: 196,
+        barFmt: (v) => fmtUsd(v),
+        aria: `${displayName(s)} 최근 4분기 합산 평가액과 보유 거장 수 추이`,
+      })
+    );
+  }
+
+  /* 종목 모달: 거장별 분기 변화 표 */
+  function stockQuarterTable(s) {
+    const hist = s.history || {};
+    const holders = hist.holders || [];
+    const qs = quarters();
+    const n = qs.length;
+    if (!holders.length || n < 2) return "";
+    const head = qs
+      .map(
+        (q, i) =>
+          `<th class="num${i === n - 1 ? " is-now" : ""}" title="${esc(q.quarter_ko)}">${esc(
+            qShort(q)
+          )}</th>`
+      )
+      .join("");
+    const rows = holders
+      .map((h) => {
+        const g = state.gurusBySlug.get(h.slug) || { name_ko: h.slug, fund_ko: "" };
+        const w = h.weight || [];
+        const v = h.value || [];
+        const sh = h.shares || [];
+        const delta = (w[n - 1] || 0) - (w[0] || 0);
+        const cells = [];
+        for (let i = 0; i < n; i++) {
+          const on = (sh[i] || 0) > 0;
+          const tip = tipText(
+            `${g.name_ko} · ${qs[i].quarter_ko}`,
+            on ? `${weightLabel(w[i])} · ${fmtUsd(v[i])} · ${fmtShares(sh[i])}주` : "보유 없음"
+          );
+          cells.push(
+            `<td class="num${i === n - 1 ? " is-now" : ""}" data-tip="${esc(tip)}">${
+              on ? weightLabel(w[i]) : "—"
+            }</td>`
+          );
+        }
+        return `<tr>
+          <td class="qt-name"><button type="button" data-guru="${esc(h.slug)}">${esc(
+          g.name_ko
+        )}</button><small>${esc(g.fund_ko || "")}</small></td>
+          ${cells.join("")}
+          <td class="num chg ${chgClass(delta)}">${
+          Math.abs(delta) < 0.05 ? "—" : `${delta > 0 ? "+" : ""}${delta.toFixed(1)}pp`
+        }</td>
+        </tr>`;
+      })
+      .join("");
+    return `<div class="trend-block">
+      <p class="mini-section-title">거장별 분기 변화 <span>비중(%) · 4분기 전 대비 %p</span></p>
+      <div class="table-scroll">
+        <table class="qtable">
+          <thead><tr><th>거장</th>${head}<th class="num">4분기</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    </div>`;
+  }
+
   /* ---------------- 상단 요약 ---------------- */
   function renderHero() {
     const { meta } = state.data;
@@ -490,7 +1006,9 @@
         <div class="dg-stat"><span>보유 종목</span><strong class="num">${g.position_count}<em style="color:var(--text-faint);font-size:11px"> 종목</em></strong></div>
         <div class="dg-stat"><span>이번 분기 매매</span><strong class="num" style="font-size:13px">신규 ${g.counts.NEW} · 추가 ${g.counts.ADD}</strong><em style="color:var(--text-faint)">축소 ${g.counts.REDUCE} · 매도 ${g.counts.SOLD}</em></div>
       </div>
+      ${guruTrendHtml(g)}
       ${donutHtml(g)}
+      ${weightShiftHtml(g)}
       <div class="filter-tabs" role="tablist" aria-label="매매 구분 필터">
         ${TABS.map((t) => {
           const n = t.key === "ALL" ? g.position_count : g.counts[t.key];
@@ -506,6 +1024,7 @@
         </select>
       </div>
       <div class="table-scroll"><table class="holdings" id="holdingsTable"></table></div>`;
+    renderGuruTrend(g);
     renderHoldings();
     showDrawer();
   }
@@ -515,11 +1034,22 @@
     const top = held.slice(0, 10);
     const rest = held.slice(10);
     const restWeight = rest.reduce((a, h) => a + (h.weight || 0), 0);
+    const restValue = rest.reduce((a, h) => a + (h.value || 0), 0);
     const items = top.map((h, i) => ({
       name: displayName(h) + (h.put_call ? ` ${h.put_call}` : ""),
-      pct: h.weight || 0, color: DONUT_COLORS[i % DONUT_COLORS.length],
+      ticker: h.ticker || "",
+      pct: h.weight || 0,
+      value: h.value || 0,
+      color: DONUT_COLORS[i % DONUT_COLORS.length],
     }));
-    if (restWeight > 0.01) items.push({ name: `기타 ${rest.length}종목`, pct: restWeight, color: DONUT_COLORS[10] });
+    if (restWeight > 0.01)
+      items.push({
+        name: `기타 ${rest.length}종목`,
+        ticker: "",
+        pct: restWeight,
+        value: restValue,
+        color: DONUT_COLORS[10],
+      });
 
     const R = 60;
     const C = 2 * Math.PI * R;
@@ -527,9 +1057,14 @@
     const arcs = items
       .map((it) => {
         const len = (it.pct / 100) * C;
+        const tip = tipText(
+          it.name + (it.ticker ? ` · ${it.ticker}` : ""),
+          `비중 ${weightLabel(it.pct)} · ${fmtUsd(it.value)}`
+        );
         const el = `<circle cx="84" cy="84" r="${R}" fill="none" stroke="${it.color}"
           stroke-width="20" stroke-dasharray="${Math.max(0, len - 1.2)} ${C}"
-          stroke-dashoffset="${-offset}" stroke-linecap="butt"></circle>`;
+          stroke-dashoffset="${-offset}" stroke-linecap="butt" class="donut-arc"
+          data-tip="${esc(tip)}"></circle>`;
         offset += len;
         return el;
       })
@@ -537,7 +1072,7 @@
 
     return `<div class="donut-wrap">
       <div class="donut">
-        <svg viewBox="0 0 168 168" role="img" aria-label="상위 10개 종목 비중 도넛 차트">
+        <svg viewBox="0 0 168 168" role="img" aria-label="상위 10개 종목 비중 도넛 차트. 항목을 누르면 비중과 금액이 표시됩니다.">
           <circle cx="84" cy="84" r="${R}" fill="none" stroke="var(--track)" stroke-width="20"></circle>
           ${arcs}
         </svg>
@@ -548,13 +1083,17 @@
       </div>
       <div class="legend">
         ${items
-          .map(
-            (it) => `<div class="legend-row">
+          .map((it) => {
+            const tip = tipText(
+              it.name + (it.ticker ? ` · ${it.ticker}` : ""),
+              `비중 ${weightLabel(it.pct)} · ${fmtUsd(it.value)}`
+            );
+            return `<div class="legend-row" data-tip="${esc(tip)}">
               <span class="legend-swatch" style="background:${it.color}"></span>
               <span class="legend-name">${esc(it.name)}</span>
-              <span class="legend-pct">${weightLabel(it.pct)}</span>
-            </div>`
-          )
+              <span class="legend-pct">${weightLabel(it.pct)}<em>${fmtUsd(it.value)}</em></span>
+            </div>`;
+          })
           .join("")}
       </div>
     </div>`;
@@ -656,13 +1195,39 @@
 
     const holders = [...s.holders].sort((a, b) => b.weight - a.weight || b.value - a.value);
     const maxW = Math.max(...holders.map((h) => h.weight || 0), 1);
+    const h4 = (s.history && s.history.total_values) || [];
+    const hv4 = (s.history && s.history.holder_counts) || [];
+    const chg4 = h4.length > 1 && h4[0] ? (h4[h4.length - 1] / h4[0] - 1) * 100 : null;
     const body = `
       <div class="dg-stats">
         <div class="dg-stat"><span>보유 거장</span><strong class="num">${s.holder_count} <em style="font-size:11px;color:var(--text-faint)">/ ${tot}명</em></strong></div>
-        <div class="dg-stat"><span>합산 평가액</span><strong class="num">${fmtUsd(s.total_value)}</strong></div>
+        <div class="dg-stat"><span>합산 평가액</span><strong class="num">${fmtUsd(s.total_value)}</strong>${
+          chg4 == null
+            ? ""
+            : `<em class="chg ${chgClass(chg4)}">4분기 ${fmtPct(chg4)}</em>`
+        }</div>
         <div class="dg-stat"><span>이번 분기 매수</span><strong class="num" style="font-size:13.5px">${holders.filter((h) => h.action === "NEW" || h.action === "ADD").length}명</strong></div>
         <div class="dg-stat"><span>축소·매도</span><strong class="num" style="font-size:13.5px">${holders.filter((h) => h.action === "REDUCE" || h.action === "SOLD").length + (s.sold_by ? s.sold_by.length : 0)}명</strong></div>
       </div>
+      ${
+        h4.length > 1
+          ? `<div class="trend-block">
+              <div class="trend-block-head">
+                <p class="mini-section-title">최근 4분기 보유 추이 <span>합산 평가액 · 보유 거장 수</span></p>
+                <div class="chart-legend"><span class="cl cl-bar">평가액</span><span class="cl cl-line">거장 수</span></div>
+              </div>
+              <div class="trend-chart" id="stockTrendChart"></div>
+              <div class="qdelta">
+                <span>${esc(quarters()[0].quarter)} <b class="num">${fmtUsd(h4[0])}</b></span>
+                <span class="qd-arrow" aria-hidden="true">→</span>
+                <span>${esc(quarters()[quarters().length - 1].quarter)} <b class="num">${fmtUsd(
+                  h4[h4.length - 1]
+                )}</b> <span class="chg ${chgClass(chg4)}">${chg4 == null ? "" : fmtPct(chg4)}</span></span>
+                <span class="qdelta-sub">보유 거장 ${hv4[0] || 0} → ${hv4[hv4.length - 1] || 0}명</span>
+              </div>
+            </div>`
+          : ""
+      }
       <p class="mini-section-title">보유 거장 ${holders.length}명</p>
       <div class="holder-cards">
         ${
@@ -691,8 +1256,10 @@
                .map((h) => `<span class="sold-chip">${esc(h.guru)} · ${fmtUsd(h.value)}</span>`)
                .join("")}</div>`
           : ""
-      }`;
+      }
+      ${stockQuarterTable(s)}`;
     $("#stockBody").innerHTML = body;
+    renderStockTrend(s);
     showModal();
   }
 
@@ -1105,6 +1672,29 @@
         input.select();
       }
     });
+
+    // 차트·도넛 툴팁 (마우스 호버 / 터치 탭)
+    document.addEventListener("pointermove", (e) => {
+      const t = e.target && e.target.closest ? e.target.closest("[data-tip]") : null;
+      if (!t) {
+        hideTip();
+        return;
+      }
+      showTip(t.getAttribute("data-tip"), e.clientX, e.clientY);
+    });
+    document.addEventListener("pointerdown", (e) => {
+      const t = e.target && e.target.closest ? e.target.closest("[data-tip]") : null;
+      if (!t) {
+        hideTip();
+        return;
+      }
+      const r = t.getBoundingClientRect();
+      showTip(t.getAttribute("data-tip"), r.left + r.width / 2, r.top);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") hideTip();
+    });
+    window.addEventListener("scroll", hideTip, { passive: true });
   }
 
   function hideSearch() {
@@ -1136,6 +1726,7 @@
     renderStyleFilters();
     renderWatch();
     renderConsensus();
+    renderAggregate();
     renderGurus();
     renderStocks();
     document.documentElement.dataset.ready = "1";
