@@ -75,12 +75,12 @@ https://<계정>.github.io/guru-tracker/
 
 기존 `data/portfolios.json` 은 `gurus[].holdings` 와 `stocks[]` 양쪽에 포지션·4분기 시계열을 중복 저장해
 **1,432,649바이트(gzip 267KB)** 였습니다. `stocks[]` 를 종목 식별용 최소 메타로 줄이고
-브라우저가 `holdings` 에서 종목 인덱스를 만들도록 바꿔 **812,225바이트(gzip 166KB)** 가 됐습니다.
+브라우저가 `holdings` 에서 종목 인덱스를 만들도록 바꿔 **812,225바이트(gzip 170KB)** 가 됐습니다.
 
 | | 이전 | 이후 |
 | --- | --- | --- |
-| `data/portfolios.json` | 1,432,649 B (1.43MB) | 812,225 B (793KB) — **43% 감소** |
-| gzip 전송량 | 267 KB | 166 KB — **38% 감소** |
+| `data/portfolios.json` | 1,432,649 B (1.43MB) | 812,225 B (0.81MB) — **43% 감소** |
+| gzip 전송량 | 267 KB | 170 KB — **36% 감소** |
 | `stocks[]` | 765 KB (보유 거장·시계열 포함) | 145 KB (키·이름·티커만) |
 
 같은 공시를 다시 받으면 `변경 없음 — data/portfolios.json 유지` 로 끝나 커밋·배포가 생기지 않습니다(멱등).
