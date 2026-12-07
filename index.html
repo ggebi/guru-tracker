@@ -52,6 +52,31 @@
     <div class="stat-grid" id="statGrid" aria-label="요약 지표"></div>
   </section>
 
+  <section class="section reverse" id="reverseSection" aria-labelledby="reverseTitle">
+    <div class="reverse-card">
+      <div class="reverse-head">
+        <div>
+          <h2 id="reverseTitle"><span class="reverse-mark" aria-hidden="true">🔎</span> 종목 역추적</h2>
+          <p class="section-sub">한 종목을 거장 <strong id="reverseGuruCount">10</strong>명이 어떻게 들고 있는지. 티커·종목명·CUSIP 일부만 넣어도 바로 나옵니다.</p>
+        </div>
+        <p class="reverse-hint">예: <b>NVDA</b> · <b>엔비디아</b> · CUSIP <b>67066G</b></p>
+      </div>
+      <div class="search reverse-search" role="search">
+        <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 1 1-4.55 3.46L3 3l1.5-1.5 2.96 2.96A7.46 7.46 0 0 1 10.5 3Zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z"/></svg>
+        <input id="reverseInput" type="search" autocomplete="off" spellcheck="false"
+               placeholder="종목을 입력하세요 — 티커·종목명·CUSIP" aria-label="종목 역추적 검색"
+               aria-controls="reverseResults" aria-autocomplete="list">
+        <button class="reverse-clear" id="reverseClear" type="button" aria-label="검색어 지우기" hidden>✕</button>
+        <div id="reverseResults" class="search-results reverse-results" role="listbox" aria-label="역추적 검색 결과" hidden></div>
+      </div>
+      <div class="quick-row">
+        <span class="quick-label">주요 종목</span>
+        <div class="quick-chips" id="quickChips" role="group" aria-label="주요 종목 바로가기"></div>
+      </div>
+      <div class="reverse-last" id="reverseLast" hidden></div>
+    </div>
+  </section>
+
   <section class="section" id="watchSection">
     <div class="section-head section-head--row">
       <div>
@@ -125,10 +150,13 @@
   <section class="section" id="stocksSection">
     <div class="section-head section-head--row">
       <div>
-        <h2>종목 크로스체크</h2>
-        <p class="section-sub">한 종목을 몇 명의 거장이, 얼마의 비중으로 들고 있는지 나란히 비교</p>
+        <h2>전체 종목 훑어보기</h2>
+        <p class="section-sub">거장들이 담은 전체 종목 목록 · 종목을 누르면 위 <b>종목 역추적</b>과 같은 상세가 열립니다</p>
       </div>
-      <button class="expand-btn" id="stockToggle" type="button" aria-expanded="false" aria-controls="stockPanel">전체 종목 탐색 펼치기</button>
+      <div class="head-btn-row">
+        <button class="jump-btn" id="reverseJump" type="button">🔎 종목 역추적 검색</button>
+        <button class="expand-btn" id="stockToggle" type="button" aria-expanded="false" aria-controls="stockPanel">전체 종목 탐색 펼치기</button>
+      </div>
     </div>
     <div class="stock-panel" id="stockPanel" hidden>
       <div class="stock-tools">
