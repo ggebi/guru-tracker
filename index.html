@@ -135,6 +135,63 @@
     </div>
   </section>
 
+  <section class="section" id="radarSection" aria-labelledby="radarTitle">
+    <div class="section-head section-head--row">
+      <div>
+        <h2 id="radarTitle">🎯 충돌 종목 &amp; 연속 매집 레이더</h2>
+        <p class="section-sub">같은 분기에 정반대 베팅이 나온 종목, 두 분기 넘게 꾸준히 담아온 '진심 매집'. 여기서는 달러 금액이 아니라 각 거장 포트폴리오 안에서의 비중 변화(%p)로 읽습니다.</p>
+      </div>
+      <div class="core-toggle" role="group" aria-label="포지션 규모 필터">
+        <button class="core-btn" type="button" data-core="1" aria-pressed="true">핵심 비중만 <span class="core-th">≥0.3%</span></button>
+        <button class="core-btn" type="button" data-core="0" aria-pressed="false">전체 포지션</button>
+      </div>
+    </div>
+    <div class="radar-grid">
+      <article class="card radar-card" aria-labelledby="conflictTitle">
+        <header class="card-head">
+          <h3 id="conflictTitle"><span class="dot dot-rose" aria-hidden="true"></span>엇갈린 시선</h3>
+          <span class="card-note" id="conflictNote"></span>
+        </header>
+        <p class="radar-desc">한 거장이 새로 담거나 비중을 키운 종목을, 다른 거장은 전량 팔거나 크게 줄였습니다. 사는 쪽과 파는 쪽의 비중 변화와 금액을 나란히 놓았습니다.</p>
+        <div class="conflict-grid" id="conflictGrid"></div>
+        <button class="more-btn radar-more" id="conflictMore" type="button" hidden></button>
+      </article>
+      <article class="card radar-card" aria-labelledby="streakTitle">
+        <header class="card-head">
+          <h3 id="streakTitle"><span class="dot dot-gold" aria-hidden="true"></span>연속 매집 레이더</h3>
+          <div class="radar-seg" role="group" aria-label="연속 분기 기준">
+            <button type="button" data-minstreak="2" aria-pressed="true">2분기+</button>
+            <button type="button" data-minstreak="3" aria-pressed="false">3분기</button>
+          </div>
+        </header>
+        <p class="radar-desc">주식 수가 연속으로 늘어난 종목(연속 매집)과 줄어든 종목(연속 축소). 방향이 꺾이지 않고 이어진다는 건 그만큼 확신이 세다는 뜻입니다.</p>
+        <div class="streak-cols">
+          <div class="streak-col">
+            <h4>🔥 연속 매집 <span id="streakUpCount"></span></h4>
+            <ul class="streak-list" id="streakUpList"></ul>
+          </div>
+          <div class="streak-col">
+            <h4>🧊 연속 축소 <span id="streakDownCount"></span></h4>
+            <ul class="streak-list" id="streakDownList"></ul>
+          </div>
+        </div>
+        <button class="more-btn radar-more" id="streakMore" type="button" hidden></button>
+      </article>
+    </div>
+  </section>
+
+  <section class="section" id="betsSection" aria-labelledby="betsTitle">
+    <div class="section-head">
+      <div>
+        <h2 id="betsTitle">💥 거장별 진짜 승부수</h2>
+        <p class="section-sub">달러 금액은 운용자산이 큰 거장이 독식합니다. 각자 포트폴리오 안에서 비중이 몇 %p 움직였는지로 보면, 누가 진짜 세게 걸었는지 드러납니다.</p>
+      </div>
+    </div>
+    <div class="bet-highlight" id="betHighlight"></div>
+    <div class="bet-grid" id="betGrid"></div>
+    <p class="bet-foot" id="betFoot"></p>
+  </section>
+
   <section class="section" id="gurusSection">
     <div class="section-head section-head--row">
       <div>
@@ -160,6 +217,15 @@
     </div>
     <div class="stock-panel" id="stockPanel" hidden>
       <div class="stock-tools">
+        <label class="stock-filter">
+          <span class="sr-only">정렬 기준</span>
+          <select id="stockSort">
+            <option value="holders">거장 수 많은 순</option>
+            <option value="value">평가액 큰 순</option>
+            <option value="wup">비중 확대 %p 순</option>
+            <option value="wdown">비중 축소 %p 순</option>
+          </select>
+        </label>
         <label class="stock-filter">
           <span class="sr-only">같이 보유한 거장 수</span>
           <select id="stockMinHolders">
