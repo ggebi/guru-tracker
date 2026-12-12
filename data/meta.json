@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-02T23:32:51Z",
+  "updated_at": "2026-12-12T18:45:56Z",
   "quarter": "2026 Q3",
   "quarter_ko": "2026년 3분기",
   "gurus": [
@@ -72,47 +72,89 @@
       "fund_ko": "히말라야 캐피털",
       "quarter": "2026 Q3",
       "report_date": "2026-09-30"
+    },
+    {
+      "slug": "nps",
+      "name_ko": "국민연금공단",
+      "fund_ko": "국민연금 기금",
+      "quarter": "2026 Q3",
+      "report_date": "2026-09-30"
+    },
+    {
+      "slug": "pif",
+      "name_ko": "사우디 국부펀드",
+      "fund_ko": "PIF (사우디 국부펀드)",
+      "quarter": "2026 Q3",
+      "report_date": "2026-09-30"
+    },
+    {
+      "slug": "altimeter",
+      "name_ko": "브래드 거스트너",
+      "fund_ko": "알티미터 캐피털",
+      "quarter": "2026 Q3",
+      "report_date": "2026-09-30"
+    },
+    {
+      "slug": "coatue",
+      "name_ko": "필립 라퐁",
+      "fund_ko": "코투 매니지먼트",
+      "quarter": "2026 Q3",
+      "report_date": "2026-09-30"
+    },
+    {
+      "slug": "ark",
+      "name_ko": "캐시 우드",
+      "fund_ko": "ARK 인베스트",
+      "quarter": "2026 Q3",
+      "report_date": "2026-09-30"
+    },
+    {
+      "slug": "rentech",
+      "name_ko": "르네상스 테크놀로지스",
+      "fund_ko": "퀀트 메달리온 하우스",
+      "quarter": "2026 Q3",
+      "report_date": "2026-09-30"
     }
   ],
-  "total_value": 461516150374,
-  "gurus_count": 10,
-  "stock_count": 1278,
+  "total_value": 804850385419,
+  "gurus_count": 16,
+  "stock_count": 4168,
   "quarterly_totals": [
     {
       "report_date": "2025-12-31",
       "quarter": "2025 Q4",
       "quarter_ko": "2025년 4분기",
-      "total_value": 423045787846.0,
-      "position_count": 1315,
-      "gurus_count": 10,
+      "total_value": 697213381821.0,
+      "position_count": 5332,
+      "gurus_count": 16,
       "aum_change_pct": null
     },
     {
       "report_date": "2026-03-31",
       "quarter": "2026 Q1",
       "quarter_ko": "2026년 1분기",
-      "total_value": 384540555250.0,
-      "position_count": 1258,
-      "gurus_count": 10,
-      "aum_change_pct": -9.101906626243716
+      "total_value": 639769898273.0,
+      "position_count": 5293,
+      "gurus_count": 16,
+      "aum_change_pct": -8.239010473087538
     },
     {
       "report_date": "2026-06-30",
       "quarter": "2026 Q2",
       "quarter_ko": "2026년 2분기",
-      "total_value": 461606422620.0,
-      "position_count": 1292,
-      "gurus_count": 10,
-      "aum_change_pct": 20.041024624801263
+      "total_value": 801074224227.0,
+      "position_count": 5265,
+      "gurus_count": 16,
+      "aum_change_pct": 25.212865811509143
     },
     {
       "report_date": "2026-09-30",
       "quarter": "2026 Q3",
       "quarter_ko": "2026년 3분기",
-      "total_value": 461516150374.0,
-      "position_count": 1237,
-      "gurus_count": 10,
-      "aum_change_pct": -0.019556107015938906
+      "total_value": 804850385419.0,
+      "position_count": 5217,
+      "gurus_count": 16,
+      "aum_change_pct": 0.47138717958923326
     }
   ],
   "cusip_alias": {

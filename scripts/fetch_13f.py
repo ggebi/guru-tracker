@@ -140,6 +140,57 @@ GURUS = [
         "fund_ko": "히말라야 캐피털",
         "fund_en": "Himalaya Capital",
     },
+    # ---- 2026-12-13 확장 (2026 Q3 13F-HR 실측: reportDate 2026-09-30) ----
+    #   * 칼 아이칸(Icahn Capital, 0001412093): 2025 Q1 부터 13F-NT 만 제출 → 제외
+    #   * 사우디 PIF·코투·국민연금은 대표 개인 없이 기관 이름으로 표기
+    {
+        "slug": "nps",
+        "cik": "0001608046",
+        "name_ko": "국민연금공단",
+        "name_en": "National Pension Service",
+        "fund_ko": "국민연금 기금",
+        "fund_en": "National Pension Service",
+    },
+    {
+        "slug": "pif",
+        "cik": "0001767640",
+        "name_ko": "사우디 국부펀드",
+        "name_en": "Public Investment Fund",
+        "fund_ko": "PIF (사우디 국부펀드)",
+        "fund_en": "Public Investment Fund",
+    },
+    {
+        "slug": "altimeter",
+        "cik": "0001541617",
+        "name_ko": "브래드 거스트너",
+        "name_en": "Brad Gerstner",
+        "fund_ko": "알티미터 캐피털",
+        "fund_en": "Altimeter Capital",
+    },
+    {
+        "slug": "coatue",
+        "cik": "0001135730",
+        "name_ko": "필립 라퐁",
+        "name_en": "Philippe Laffont",
+        "fund_ko": "코투 매니지먼트",
+        "fund_en": "Coatue Management",
+    },
+    {
+        "slug": "ark",
+        "cik": "0001697748",
+        "name_ko": "캐시 우드",
+        "name_en": "Cathie Wood",
+        "fund_ko": "ARK 인베스트",
+        "fund_en": "ARK Investment Management",
+    },
+    {
+        "slug": "rentech",
+        "cik": "0001037389",
+        "name_ko": "르네상스 테크놀로지스",
+        "name_en": "Renaissance Technologies",
+        "fund_ko": "퀀트 메달리온 하우스",
+        "fund_en": "Renaissance Technologies",
+    },
 ]
 
 # 같은 경제적 권리인데 클래스만 다른 CUSIP 은 한 종목으로 합쳐서 '동시 보유'를 센다

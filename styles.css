@@ -882,6 +882,8 @@ table.holdings tbody tr:hover { background: var(--surface-2); }
 .sb-value { color: var(--gold); background: rgba(232, 180, 74, 0.13); border-color: rgba(232, 180, 74, 0.3); }
 .sb-macro { color: var(--sky); background: var(--sky-soft); border-color: color-mix(in srgb, var(--sky) 26%, transparent); }
 .sb-growth { color: var(--violet); background: rgba(167, 139, 250, 0.14); border-color: rgba(167, 139, 250, 0.3); }
+.sb-sovereign { color: var(--emerald); background: var(--emerald-soft); border-color: color-mix(in srgb, var(--emerald) 28%, transparent); }
+.sb-quant { color: var(--amber); background: var(--amber-soft); border-color: rgba(245, 158, 11, 0.3); }
 
 .dot-rose { background: var(--rose); box-shadow: 0 0 10px var(--rose); }
 
@@ -1465,6 +1467,11 @@ table.holdings tbody tr:hover { background: var(--surface-2); }
 .ccs-verdict b { color: var(--text); }
 
 .conc-board { display: flex; flex-direction: column; gap: 3px; }
+/* 16명이 되어도 보드가 모달을 넘지 않게 — 데스크톱에서는 보드 안에서 스크롤 */
+@media (min-width: 721px) {
+  .conc-board { max-height: 460px; overflow-y: auto; padding-right: 2px; }
+}
+.holdings-more { display: block; width: 100%; margin: 12px 0 4px; }
 .conc-row {
   display: grid; grid-template-columns: 16px minmax(0, 1.15fr) minmax(40px, 0.9fr) auto auto;
   align-items: center; gap: 8px; width: 100%;

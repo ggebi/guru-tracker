@@ -35,11 +35,15 @@
     "#e8b44a", "#f472b6", "#34d399", "#818cf8", "#fb923c", "#64748b",
   ];
 
-  /* 거장 투자 스타일 — 필터과 카드 배지에 함께 쓴다 */
+  /* 거장 투자 스타일 — 필터 칩·카드 배지·비교 셀렉트 그룹에 함께 쓴다.
+     16명 확장(국민연금·PIF·알티미터·코투·ARK·르네상스)에 맞춰
+     국부·연기금과 퀀트·행동주의 축을 더했다. 모든 거장은 한 스타일에 속한다. */
   const STYLES = [
     { key: "value", label: "가치·장기", cls: "sb-value", slugs: ["buffett", "klarman", "lilu", "smith", "hohn"] },
+    { key: "growth", label: "테크·성장", cls: "sb-growth", slugs: ["coleman", "altimeter", "coatue", "ark"] },
     { key: "macro", label: "매크로·멀티", cls: "sb-macro", slugs: ["dalio", "druckenmiller", "tepper"] },
-    { key: "growth", label: "성장·행동주의", cls: "sb-growth", slugs: ["coleman", "ackman"] },
+    { key: "sovereign", label: "국부·연기금", cls: "sb-sovereign", slugs: ["nps", "pif"] },
+    { key: "quant", label: "퀀트·행동주의", cls: "sb-quant", slugs: ["rentech", "ackman"] },
   ];
   const styleOf = (slug) => STYLES.find((s) => s.slugs.includes(slug)) || null;
 
@@ -82,6 +86,7 @@
     compareB: "dalio",
     coreOnly: true,      // 컨센서스: 핵심 비중(≥0.3%)만 집계 (기본 ON)
     drawerCore: false,   // 거장 드로어: 소형 포지션 접기 (기본 OFF)
+    drawerShown: 80,     // 거장 드로어: 한 번에 그리는 포지션 수 (수천 종목 펀드 대비)
     stocksOpen: false,   // 하단 종목 크로스체크 펼침 여부
     agg: [],             // 거장×종목 4분기 시계열(같은 종목 복수 클래스 합산)
     stockSort: "holders",
@@ -1238,6 +1243,8 @@
     $("#heroGuruCount").textContent = meta.gurus_count;
     const rc = $("#reverseGuruCount");
     if (rc) rc.textContent = meta.gurus_count;
+    const ag = $("#aggTrendN");
+    if (ag) ag.textContent = `${meta.gurus_count}명`;
     $("#heroQuarter").textContent = `최신 공시 ${meta.quarter_ko}`;
     const d = new Date(meta.updated_at);
     const when = d.toLocaleString("ko-KR", {
@@ -1632,7 +1639,7 @@
               : `<p class="brw-note">${
                   r.holders
                     ? `${r.holders}명이 보유만 하고 이번 분기에는 사거나 팔지 않았습니다.`
-                    : "이번 분기 10명 모두 이 종목 포지션이 없습니다."
+                    : `이번 분기 ${state.data.meta.gurus_count}명 모두 이 종목 포지션이 없습니다.`
                 }</p>`
           }
           ${foot.length ? `<div class="brw-foot">${foot.join("")}</div>` : ""}
@@ -1951,6 +1958,7 @@
     state.filter = "ALL";
     state.sort = "weight";
     state.drawerCore = false;
+    state.drawerShown = 80;
     $("#drawerFund").textContent = `${g.fund_ko} · ${g.fund_en}`;
     $("#drawerTitle").innerHTML = `${esc(g.name_ko)}<span>${esc(g.name_en)}</span>`;
     const aumChg = g.aum_change_pct;
@@ -1966,7 +1974,7 @@
         <div class="dg-stat"><span>전분기 대비</span><strong class="num chg ${chgClass(aumChg)}">${aumChg == null ? "—" : `${aumChg >= 0 ? "▲" : "▼"} ${Math.abs(aumChg).toFixed(1)}%`}</strong><em style="color:var(--text-faint)">${fmtUsd(g.prev_total_value)}</em></div>
         <div class="dg-stat"><span>보유 종목</span><strong class="num">${g.position_count}<em style="color:var(--text-faint);font-size:11px"> 종목</em></strong></div>
         <div class="dg-stat"><span>이번 분기 매매</span><strong class="num" style="font-size:13px">신규 ${g.counts.NEW} · 추가 ${g.counts.ADD}</strong><em style="color:var(--text-faint)">축소 ${g.counts.REDUCE} · 매도 ${g.counts.SOLD}</em></div>
-        <div class="dg-stat dg-stat--conc"><span>TOP5 집중도</span><strong class="num">${conc.top5.toFixed(1)}%</strong><em class="dg-conc">${concBadge(conc)}<span>${st ? `${esc(st.label)} · ` : ""}${nf0.format(conc.count)}종목 · ${concRank}위/10</span></em></div>
+        <div class="dg-stat dg-stat--conc"><span>TOP5 집중도</span><strong class="num">${conc.top5.toFixed(1)}%</strong><em class="dg-conc">${concBadge(conc)}<span>${st ? `${esc(st.label)} · ` : ""}${nf0.format(conc.count)}종목 · ${concRank}위/${state.data.gurus.length}</span></em></div>
       </div>
       ${guruTrendHtml(g)}
       ${donutHtml(g)}
@@ -1988,7 +1996,8 @@
           </select>
         </div>
       </div>
-      <div class="table-scroll"><table class="holdings" id="holdingsTable"></table></div>`;
+      <div class="table-scroll"><table class="holdings" id="holdingsTable"></table></div>
+      <button class="more-btn holdings-more" id="holdingsMore" type="button" hidden></button>`;
     renderGuruTrend(g);
     renderHoldings();
     showDrawer();
@@ -2103,8 +2112,10 @@
       <th class="sortable" data-sort="change">변동 <span>${state.sort === "change" ? "▾" : ""}</span></th>
     </tr></thead>`;
 
-    const body = rows.length
-      ? `<tbody>${rows
+    /* 수천 종목 펀드(르네상스 3,700여 포지션)도 한 번에 다 그리지 않고 나눠 그린다 */
+    const shownRows = rows.slice(0, state.drawerShown);
+    const body = shownRows.length
+      ? `<tbody>${shownRows
           .map((h) => {
             const a = ACTION[h.action] || ACTION.HOLD;
             const chg =
@@ -2135,8 +2146,14 @@
     const hint = $("#holdingsHint");
     if (hint)
       hint.textContent = state.drawerCore
-        ? `${nf0.format(rows.length)}개 표시 · 소형 ${nf0.format(small)}개 숨김 (전체 ${nf0.format(total)}개)`
-        : `${nf0.format(rows.length)}개 종목 · ${state.filter === "ALL" ? "전체" : ACTION[state.filter].label}`;
+        ? `${nf0.format(shownRows.length)}/${nf0.format(rows.length)}개 표시 · 소형 ${nf0.format(small)}개 숨김 (전체 ${nf0.format(total)}개)`
+        : `${nf0.format(shownRows.length)}/${nf0.format(rows.length)}개 표시 · ${state.filter === "ALL" ? "전체" : ACTION[state.filter].label}`;
+    const moreBtn = $("#holdingsMore");
+    if (moreBtn) {
+      const left = rows.length - shownRows.length;
+      moreBtn.hidden = left <= 0;
+      moreBtn.textContent = `더 보기 (${nf0.format(Math.max(0, left))}개 남음)`;
+    }
     const coreBtn = $("#holdingsCoreBtn");
     if (coreBtn) {
       coreBtn.setAttribute("aria-pressed", String(state.drawerCore));
@@ -2304,7 +2321,7 @@
     const hv4 = (s.history && s.history.holder_counts) || [];
     const chg4 = h4.length > 1 && h4[0] ? (h4[h4.length - 1] / h4[0] - 1) * 100 : null;
 
-    /* 10명 중 누가 들고 있고 누가 팔았는지 점으로 */
+    /* 거장 중 누가 들고 있고 누가 팔았는지 점으로 */
     const status = new Map();
     holders.forEach((h) => status.set(h.slug, h));
     soldBy.forEach((h) => status.set(h.slug, h));
@@ -2567,13 +2584,13 @@
     return `<div class="cmp-conc-strip">${card(A, ca)}${card(B, cb)}<p class="ccs-verdict">${verdict}</p></div>`;
   }
 
-  /* 10명 전체를 TOP5 집중도 순으로 — 비교 모달 안의 참조 보드 */
+  /* 전체 거장을 TOP5 집중도 순으로 — 비교 모달 안의 참조 보드 */
   function concBoardHtml(A, B) {
     const list = state.data.gurus
       .map((g) => ({ g, c: concentrationOf(g) }))
       .sort((x, y) => y.c.top5 - x.c.top5 || x.g.slug.localeCompare(y.g.slug));
     return `<div class="cmp-section">
-      <div class="cmp-section-head"><h3>10명 집중도 순위</h3><span>상위 5종목 비중(TOP5) · 높을수록 소수 종목에 집중</span></div>
+      <div class="cmp-section-head"><h3>${state.data.gurus.length}명 집중도 순위</h3><span>상위 5종목 비중(TOP5) · 높을수록 소수 종목에 집중</span></div>
       <div class="conc-board">
         ${list
           .map(({ g, c }, i) => {
@@ -2620,9 +2637,14 @@
   }
 
   function compareInit() {
-    const opts = state.data.gurus
-      .map((g) => `<option value="${esc(g.slug)}">${esc(g.name_ko)} · ${esc(g.fund_ko)}</option>`)
-      .join("");
+    /* 16명이 되면서 셀렉트가 길어졌다 — 투자 스타일별 optgroup 으로 묶어 고르기 쉽게 */
+    const optOf = (g) => `<option value="${esc(g.slug)}">${esc(g.name_ko)} · ${esc(g.fund_ko)}</option>`;
+    const grouped = STYLES.map((st) => {
+      const list = state.data.gurus.filter((g) => st.slugs.includes(g.slug));
+      return list.length ? `<optgroup label="${esc(st.label)}">${list.map(optOf).join("")}</optgroup>` : "";
+    }).join("");
+    const rest = state.data.gurus.filter((g) => !styleOf(g.slug));
+    const opts = grouped + (rest.length ? `<optgroup label="기타">${rest.map(optOf).join("")}</optgroup>` : "");
     const a = $("#cmpA");
     const b = $("#cmpB");
     a.innerHTML = opts;
@@ -3065,6 +3087,7 @@
       }
       if (e.target.closest("#holdingsCoreBtn")) {
         state.drawerCore = !state.drawerCore;
+        state.drawerShown = 80;
         const g = state.gurusBySlug.get(state.drawerSlug);
         if (g) {
           refreshDrawerTabs(g);
@@ -3116,14 +3139,21 @@
         hideSearch();
         return;
       }
+      if (e.target.closest("#holdingsMore")) {
+        state.drawerShown += 80;
+        renderHoldings();
+        return;
+      }
       if (e.target.closest(".tab-btn")) {
         state.filter = e.target.closest(".tab-btn").dataset.filter;
+        state.drawerShown = 80;
         renderHoldings();
         return;
       }
       const th = e.target.closest("th.sortable");
       if (th) {
         state.sort = th.dataset.sort;
+        state.drawerShown = 80;
         renderHoldings();
         return;
       }
@@ -3132,6 +3162,7 @@
     document.addEventListener("change", (e) => {
       if (e.target.id === "sortSelect") {
         state.sort = e.target.value;
+        state.drawerShown = 80;
         renderHoldings();
       }
       if (e.target.id === "stockMinHolders") {
