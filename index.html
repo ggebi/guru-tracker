@@ -38,6 +38,22 @@
   <div id="searchResults" class="search-results" role="listbox" aria-label="검색 결과" hidden></div>
 </header>
 
+<!-- ⭐ 관심종목 인사이트 요약 바 — localStorage 관심종목을 거장 매매 신호로 한 줄에 -->
+<section class="watch-brief is-open" id="watchBrief" aria-label="관심종목 인사이트 요약" hidden>
+  <div class="wb-inner">
+    <button class="wb-lead" id="briefToggle" type="button" aria-expanded="true" aria-controls="briefStrip">
+      <span class="wb-star" aria-hidden="true">⭐</span>
+      <span class="wb-title">관심종목 브리핑</span>
+      <span class="wb-sum num" id="briefSum"></span>
+      <span class="wb-chev" aria-hidden="true"></span>
+    </button>
+    <div class="wb-strip" id="briefStrip">
+      <div class="wb-chips" id="briefChips" role="group" aria-label="관심종목별 거장 신호"></div>
+      <button class="wb-more" id="briefMore" type="button" aria-haspopup="dialog">상세 브리핑 →</button>
+    </div>
+  </div>
+</section>
+
 <main id="main">
   <section class="hero">
     <div class="hero-text">
@@ -308,6 +324,22 @@
     </label>
   </div>
   <div class="modal-body" id="compareBody"></div>
+</div>
+
+<!-- 관심종목 상세 브리핑 -->
+<div class="modal-backdrop" id="briefBackdrop" hidden></div>
+<div class="modal modal--brief" id="briefModal" role="dialog" aria-modal="true" aria-labelledby="briefTitle" aria-hidden="true">
+  <div class="modal-head">
+    <div>
+      <p class="modal-kicker">WATCHLIST BRIEFING</p>
+      <h2 id="briefTitle">⭐ 관심종목 브리핑</h2>
+      <p class="modal-sub" id="briefSub"></p>
+    </div>
+    <div class="head-actions">
+      <button class="icon-btn close-btn" id="briefClose" type="button" aria-label="닫기">✕</button>
+    </div>
+  </div>
+  <div class="modal-body" id="briefBodyBox"></div>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

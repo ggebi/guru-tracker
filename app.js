@@ -46,6 +46,17 @@
   /* 관심종목은 브라우저 localStorage에만 저장한다(개인 보유 정보 없음) */
   const WATCH_KEY = "guru13f_watchlist_v1";
   const DEFAULT_WATCH = ["NVDA", "GOOGL", "SNDK", "TSLA", "AAPL"];
+  /* 관심종목 요약 바 접힘 여부도 브라우저에만 저장한다 */
+  const BRIEF_KEY = "guru13f_brief_open_v1";
+
+  /* 포트폴리오 집중도 유형 — 상위 5종목이 차지하는 비중(TOP5%)으로 가른다.
+     같은 '매수'라도 초집중형 거장의 한 종목과 초분산형 거장의 한 종목은 무게가 다르다. */
+  const CONC_CLASSES = [
+    { key: "ultra", label: "초집중형", cls: "cc-ultra", min: 65, hint: "상위 5종목에 65% 이상 — 소수 종목에 크게 겁니다" },
+    { key: "focus", label: "집중형", cls: "cc-focus", min: 48, hint: "상위 5종목에 48~65% — 핵심 종목 중심" },
+    { key: "spread", label: "분산형", cls: "cc-spread", min: 30, hint: "상위 5종목에 30~48% — 여러 종목에 나눠 담음" },
+    { key: "wide", label: "초분산형", cls: "cc-wide", min: -1, hint: "상위 5종목이 30% 미만 — 수십~수백 종목 초소형" },
+  ];
 
   /* 종목 역추적 검색 바의 주요 종목 칩 (데이터에 있는 것만 그린다) */
   const QUICK_TICKERS = ["NVDA", "GOOGL", "AAPL", "MSFT", "AMZN", "TSLA", "META", "AVGO"];
@@ -77,6 +88,8 @@
     conflictOpen: false, // 엇갈린 시선: 전체 펼침
     streakOpen: false,   // 연속 매집 레이더: 전체 펼침
     streakMin: 2,        // 연속 매집 최소 분기
+    aggByKey: new Map(), // 종목 키 → 거장별 시계열 행 (연속 매집 계산용)
+    briefOpen: true,     // 관심종목 요약 바 펼침
   };
 
   /* ---------------- 포맷 ---------------- */
@@ -332,7 +345,59 @@
       rows.push(...byKey.values());
     });
     state.agg = rows;
+    state.aggByKey = new Map();
+    rows.forEach((r) => {
+      let list = state.aggByKey.get(r.key);
+      if (!list) state.aggByKey.set(r.key, (list = []));
+      list.push(r);
+    });
   }
+
+  /* ---------------- 집중도 · 스타일 ----------------
+     TOP5 집중도는 각 거장 운용자산 안에서 가장 큰 5종목이 차지하는 비중이다.
+     달리오(974종목)처럼 초분산형이면 한 종목의 매수 신호도 작게 읽어야 한다. */
+  const concCache = new Map();
+  function concentrationOf(g) {
+    if (!g) return null;
+    if (concCache.has(g.slug)) return concCache.get(g.slug);
+    const ws = g.holdings
+      .filter((h) => h.action !== "SOLD")
+      .map((h) => Math.max(0, h.weight || 0))
+      .sort((a, b) => b - a);
+    const sumTop = (n) => ws.slice(0, n).reduce((a, b) => a + b, 0);
+    const top5 = sumTop(5);
+    const cls = CONC_CLASSES.find((c) => top5 >= c.min) || CONC_CLASSES[CONC_CLASSES.length - 1];
+    const out = {
+      top1: sumTop(1),
+      top3: sumTop(3),
+      top5,
+      top10: sumTop(10),
+      count: ws.length,
+      cls,
+    };
+    concCache.set(g.slug, out);
+    return out;
+  }
+
+  const concRankMap = () => {
+    if (!state.data) return new Map();
+    const list = state.data.gurus
+      .map((g) => ({ slug: g.slug, top5: concentrationOf(g).top5 }))
+      .sort((a, b) => b.top5 - a.top5 || a.slug.localeCompare(b.slug));
+    return new Map(list.map((x, i) => [x.slug, i + 1]));
+  };
+
+  const concBadge = (c, extra = "") =>
+    c
+      ? `<span class="conc-badge ${c.cls.cls}${extra ? ` ${extra}` : ""}" title="${esc(c.cls.hint)}">${esc(
+          c.cls.label
+        )}</span>`
+      : "";
+  const concMeter = (c) =>
+    `<span class="conc-meter" aria-hidden="true"><i style="width:${Math.max(
+      2,
+      Math.min(100, c ? c.top5 : 0)
+    ).toFixed(1)}%"></i></span>`;
 
   const maxWeight = (r) => Math.max(r.weight || 0, r.prev_weight || 0);
   const aggName = (r) => r.name_ko || r.name || "";
@@ -1218,6 +1283,27 @@
   function saveWatchlist() {
     try { localStorage.setItem(WATCH_KEY, JSON.stringify(state.watchlist)); } catch (_) {}
   }
+  /* 요약 바 펼침 기본값 — 좁은 화면은 한 줄 요약만 보여주고, 사용자가 펼친 선택은 기억한다 */
+  function loadBriefOpen() {
+    try {
+      const raw = localStorage.getItem(BRIEF_KEY);
+      if (raw === "1") return true;
+      if (raw === "0") return false;
+    } catch (_) {}
+    return window.innerWidth > 720;
+  }
+  function setBriefOpen(open) {
+    state.briefOpen = !!open;
+    try { localStorage.setItem(BRIEF_KEY, state.briefOpen ? "1" : "0"); } catch (_) {}
+    renderWatchBrief();
+  }
+  /* 스티키 요약 바가 상단 바 바로 밑에 붙도록 실제 높이를 잼 */
+  function syncTopbarHeight() {
+    const tb = document.querySelector(".topbar");
+    if (!tb) return;
+    const h = Math.round(tb.getBoundingClientRect().height);
+    if (h) document.documentElement.style.setProperty("--topbar-h", `${h}px`);
+  }
   const isWatched = (t) => !!t && state.watchlist.includes(String(t).toUpperCase());
 
   function toggleWatch(ticker) {
@@ -1293,7 +1379,301 @@
     };
   }
 
+  /* 관심종목 한 종목의 거장 인사이트 — 보유·매수·매도·엇갈림을 한 번에 모은다 */
+  function watchInsight(ticker) {
+    const t = String(ticker || "").toUpperCase();
+    const all = state.stocks.filter((s) => (s.ticker || "").toUpperCase() === t);
+    const common = all.filter((s) => !s.put_call);
+    const used = common.length ? common : all;
+    if (!used.length) return { ticker: t, missing: true, key: null };
+    const rows = new Map();
+    const keys = new Set();
+    let value = 0;
+    let primary = null;
+    let nameKo = "";
+    let name = "";
+    used.forEach((s) => {
+      value += s.total_value || 0;
+      keys.add(s.key);
+      if (!primary || (s.total_value || 0) > (primary.total_value || 0)) primary = s;
+      if (!nameKo && s.name_ko) nameKo = s.name_ko;
+      if (!name && s.name) name = s.name;
+      [...(s.holders || []), ...(s.sold_by || [])].forEach((h) => {
+        let r = rows.get(h.slug);
+        if (!r) {
+          rows.set(
+            h.slug,
+            (r = {
+              slug: h.slug,
+              guru: h.guru,
+              action: h.action,
+              weight: 0,
+              prev_weight: 0,
+              value: 0,
+              prev_value: 0,
+            })
+          );
+        }
+        r.weight += h.weight || 0;
+        r.prev_weight += h.prev_weight || 0;
+        r.value += h.value || 0;
+        r.prev_value += h.prev_value || 0;
+        if ((ACTION_RANK[h.action] || 0) > (ACTION_RANK[r.action] || 0)) r.action = h.action;
+      });
+    });
+    const list = [...rows.values()].map((r) => ({ ...r, delta: r.weight - r.prev_weight }));
+    const held = list.filter((r) => r.action !== "SOLD");
+    const buys = list
+      .filter((r) => r.action === "NEW" || r.action === "ADD")
+      .sort((a, b) => b.delta - a.delta || b.weight - a.weight);
+    const sells = list
+      .filter((r) => r.action === "REDUCE" || r.action === "SOLD")
+      .sort((a, b) => a.delta - b.delta || b.prev_weight - a.prev_weight);
+    /* 이 종목을 거슬러 담은 최장 연속 매집 */
+    let streak = 0;
+    let streakGuru = "";
+    keys.forEach((k) =>
+      (state.aggByKey.get(k) || []).forEach((r) => {
+        const st = streakOf(r, 1);
+        if (st > streak) {
+          streak = st;
+          streakGuru = r.guru;
+        }
+      })
+    );
+    const mover =
+      list
+        .slice()
+        .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta) || b.weight - a.weight)[0] || null;
+    return {
+      ticker: t,
+      key: primary.key,
+      nameKo: nameKo || name,
+      value,
+      holders: held.length,
+      held,
+      buys,
+      sells,
+      conflict: buys.length > 0 && sells.length > 0,
+      streak,
+      streakGuru,
+      mover,
+      optionOnly: !common.length,
+    };
+  }
+
+  function briefModel() {
+    const rows = state.watchlist.map(watchInsight);
+    const known = rows.filter((r) => !r.missing);
+    return {
+      rows,
+      known,
+      held: known.filter((r) => r.holders > 0),
+      buy: known.filter((r) => r.buys.length > 0),
+      sell: known.filter((r) => r.sells.length > 0),
+      conflict: known.filter((r) => r.conflict),
+      streak: known.filter((r) => r.streak >= 2),
+      missing: rows.filter((r) => r.missing),
+    };
+  }
+
+  function briefStatus(r) {
+    if (r.missing) return { key: "miss", label: "데이터 없음" };
+    if (r.conflict) return { key: "conflict", label: "엇갈림" };
+    if (r.buys.length) return { key: "buy", label: `매수 ${r.buys.length}` };
+    if (r.sells.length) return { key: "sell", label: `매도 ${r.sells.length}` };
+    if (r.holders) return { key: "hold", label: `보유 ${r.holders}` };
+    return { key: "none", label: "포지션 없음" };
+  }
+
+  /* 상단(스티키) 한 줄 요약 바 */
+  function renderWatchBrief() {
+    const bar = $("#watchBrief");
+    if (!bar) return;
+    const sum = $("#briefSum");
+    const chips = $("#briefChips");
+    if (!state.watchlist.length) {
+      bar.hidden = true;
+      if (sum) sum.textContent = "";
+      if (chips) chips.innerHTML = "";
+      return;
+    }
+    bar.hidden = false;
+    bar.classList.toggle("is-open", state.briefOpen);
+    bar.classList.toggle("is-closed", !state.briefOpen);
+    const tg = $("#briefToggle");
+    if (tg) tg.setAttribute("aria-expanded", String(state.briefOpen));
+    const m = briefModel();
+    if (sum)
+      sum.innerHTML = `<span><b>${state.watchlist.length}</b>종목</span><span>보유 <b>${m.held.length}</b></span><span>매수 <b class="up">${m.buy.length}</b></span><span>매도 <b class="down">${m.sell.length}</b></span>${
+        m.conflict.length
+          ? `<span class="wb-conflict"><i aria-hidden="true">⚡</i>엇갈림 <b>${m.conflict.length}</b></span>`
+          : ""
+      }`;
+    if (chips)
+      chips.innerHTML = m.rows
+        .map((r) => {
+          const st = briefStatus(r);
+          const nm = (arr) =>
+            arr.slice(0, 3).map((x) => x.guru).join(", ") + (arr.length > 3 ? " 외" : "");
+          const tip = r.missing
+            ? `${r.ticker} · 공시 데이터에 없는 티커`
+            : `${r.ticker} ${r.nameKo}\n보유 ${r.holders}명 · 매수 ${r.buys.length} · 매도 ${r.sells.length}` +
+              (r.buys.length ? `\n사는 쪽: ${nm(r.buys)}` : "") +
+              (r.sells.length ? `\n파는 쪽: ${nm(r.sells)}` : "") +
+              (r.streak >= 2 ? `\n${r.streakGuru} ${r.streak}분기 연속 매집` : "");
+          const inner = `<span class="wbc-tk">${esc(r.ticker)}</span><span class="wbc-st">${esc(
+            st.label
+          )}</span>${r.streak >= 2 ? `<span class="wbc-fire" aria-hidden="true">🔥</span>` : ""}`;
+          if (r.missing || !r.key)
+            return `<span class="wb-chip is-miss" data-tip="${esc(tip)}">${inner}</span>`;
+          return `<button class="wb-chip is-${st.key}" type="button" data-stock="${esc(
+            r.key
+          )}" data-tip="${esc(tip)}" aria-haspopup="dialog">${inner}</button>`;
+        })
+        .join("");
+  }
+
+  function briefSideHtml(r, kind) {
+    const list = kind === "buy" ? r.buys : r.sells;
+    if (!list.length) return "";
+    const names = list
+      .slice(0, 3)
+      .map((x) => {
+        const tiny = Math.abs(x.delta) < 0.05;
+        const txt = x.action === "SOLD" ? "전량" : tiny && x.action === "NEW" ? "신규" : fmtPp(x.delta);
+        const cls =
+          x.action === "SOLD" ? "down" : tiny && x.action === "NEW" ? "flat" : x.delta >= 0 ? "up" : "down";
+        return `<span class="bs-who"><b>${esc(x.guru)}</b><em class="num ${cls}">${txt}</em></span>`;
+      })
+      .join("");
+    const more = list.length > 3 ? `<span class="bs-more">외 ${list.length - 3}명</span>` : "";
+    return `<span class="bs bs-${kind}"><span class="bs-label">${
+      kind === "buy" ? "사는 쪽" : "파는 쪽"
+    }</span><span class="bs-body">${names}${more}</span></span>`;
+  }
+
+  function briefHtml(m) {
+    const n = state.watchlist.length;
+    if (!n)
+      return `<p class="search-empty">아직 담은 관심종목이 없습니다. <b>종목 역추적</b> 검색이나 종목 상세에서 <b>☆ 관심 추가</b>를 눌러 담으면 여기에 거장 신호가 모입니다.</p>`;
+    const lede = [];
+    if (m.held.length === n)
+      lede.push(`관심종목 <b>${n}개</b> 모두를 거장이 보유 중입니다.`);
+    else if (m.held.length)
+      lede.push(`관심종목 ${n}개 가운데 <b>${m.held.length}개</b>를 거장이 보유 중입니다.`);
+    else lede.push(`관심종목 ${n}개 가운데 거장이 보유한 종목이 아직 없습니다.`);
+    if (m.buy.length || m.sell.length)
+      lede.push(
+        `이번 분기 매수 신호 <b class="up">${m.buy.length}</b>개, 매도 신호 <b class="down">${m.sell.length}</b>개.`
+      );
+    if (m.conflict.length)
+      lede.push(
+        `같은 분기에 사는 쪽과 파는 쪽이 갈린 종목: <b>${esc(
+          m.conflict.map((r) => r.ticker).join(" · ")
+        )}</b>.`
+      );
+    if (m.streak.length)
+      lede.push(
+        `2분기 넘게 꾸준히 담은 종목: <b>${esc(
+          m.streak.slice(0, 2).map((r) => r.ticker).join(" · ")
+        )}</b>${m.streak[0].streakGuru ? ` (${esc(m.streak[0].streakGuru)} 등)` : ""}.`
+      );
+    if (m.missing.length)
+      lede.push(`공시 데이터에 없는 티커 ${m.missing.length}개는 아래에 따로 표시했습니다.`);
+
+    const stats = [
+      { label: "보유 거장 있는 종목", value: `${m.held.length}`, sub: `/ ${n}종목` },
+      { label: "매수 신호", value: `${m.buy.length}`, sub: "신규 + 비중 확대", cls: m.buy.length ? "up" : "" },
+      { label: "매도 신호", value: `${m.sell.length}`, sub: "축소 + 전량 매도", cls: m.sell.length ? "down" : "" },
+      { label: "엇갈린 종목", value: `${m.conflict.length}`, sub: "같은 분기 매수·매도 충돌", cls: m.conflict.length ? "is-conflict" : "" },
+    ];
+
+    const rows = m.rows
+      .map((r) => {
+        if (r.missing) {
+          return `<div class="brief-row is-miss">
+            <div class="brw-top">
+              <span class="wc-tk">${esc(r.ticker)}</span>
+              <span class="brw-name">공시 데이터에 없는 티커</span>
+              <span class="brw-badge is-miss">데이터 없음</span>
+            </div>
+            <p class="brw-note">이번 분기 13F 공시에서 이 티커를 찾지 못했습니다. 옵션 포지션만 있거나 상장 변경일 수 있습니다.</p>
+          </div>`;
+        }
+        const st = briefStatus(r);
+        const foot = [];
+        if (r.streak >= 2)
+          foot.push(
+            `<span class="brw-streak">🔥 <b>${r.streak}분기 연속 매집</b>${
+              r.streakGuru ? ` · ${esc(r.streakGuru)}` : ""
+            }</span>`
+          );
+        if (r.mover && Math.abs(r.mover.delta) >= 0.05)
+          foot.push(
+            `<span>최대 변동 <b>${esc(r.mover.guru)}</b> <em class="${
+              r.mover.delta >= 0 ? "up" : "down"
+            }">${fmtPp(r.mover.delta)}</em></span>`
+          );
+        if (r.optionOnly) foot.push(`<span class="brw-opt">옵션 포지션 기준</span>`);
+        const sides = `${briefSideHtml(r, "buy")}${briefSideHtml(r, "sell")}`;
+        return `<button class="brief-row is-${st.key}" type="button" data-stock="${esc(
+          r.key
+        )}" aria-haspopup="dialog">
+          <div class="brw-top">
+            <span class="wc-tk">${esc(r.ticker)}</span>
+            <span class="brw-name">${esc(r.nameKo || "")}</span>
+            <span class="brw-badge is-${st.key}">${esc(st.label)}</span>
+            <span class="brw-val num">${fmtUsd(r.value)}<small>${r.holders}명 보유</small></span>
+          </div>
+          ${
+            sides
+              ? `<div class="brw-sides">${sides}</div>`
+              : `<p class="brw-note">${
+                  r.holders
+                    ? `${r.holders}명이 보유만 하고 이번 분기에는 사거나 팔지 않았습니다.`
+                    : "이번 분기 10명 모두 이 종목 포지션이 없습니다."
+                }</p>`
+          }
+          ${foot.length ? `<div class="brw-foot">${foot.join("")}</div>` : ""}
+        </button>`;
+      })
+      .join("");
+
+    return `
+      <p class="brief-lede">${lede.join(" ")}</p>
+      <div class="brief-stats">
+        ${stats
+          .map(
+            (s) => `<div class="brief-stat ${s.cls || ""}"><span>${esc(s.label)}</span><strong class="num">${
+              esc(s.value)
+            }</strong><em>${esc(s.sub)}</em></div>`
+          )
+          .join("")}
+      </div>
+      <div class="brief-list-head">
+        <p class="mini-section-title">종목별 거장 신호 <span>카드를 누르면 종목 역추적 상세</span></p>
+        <span class="brief-q">${esc(state.data.meta.quarter_ko)} 공시 기준</span>
+      </div>
+      <div class="brief-list">${rows}</div>
+      <p class="brief-foot">관심종목은 이 브라우저(localStorage)에만 저장되며 서버로 전송되지 않습니다 · 보유·매매는 13F 공시 원문 기준입니다.</p>`;
+  }
+
+  function openBrief() {
+    if (!state.data) return;
+    const m = briefModel();
+    const sub = $("#briefSub");
+    if (sub)
+      sub.textContent = state.watchlist.length
+        ? `관심종목 ${state.watchlist.length}개 · ${state.data.meta.quarter_ko} 공시 · 보유·매수·매도·엇갈림을 한 번에`
+        : "관심종목을 담으면 거장 신호를 모아 보여드립니다";
+    const box = $("#briefBodyBox");
+    if (box) box.innerHTML = briefHtml(m);
+    showBrief();
+  }
+
   function renderWatch() {
+    renderWatchBrief();
     const grid = $("#watchGrid");
     if (!grid) return;
     const count = state.watchlist.length;
@@ -1463,6 +1843,7 @@
       .map((g) => {
         const top = g.holdings.filter((h) => h.action !== "SOLD").slice(0, 3);
         const aumChg = g.aum_change_pct;
+        const conc = concentrationOf(g);
         return `<button class="card guru-card" data-guru="${esc(g.slug)}" type="button" aria-haspopup="dialog">
           <div class="guru-top">
             <span class="avatar" aria-hidden="true">${esc(initials(g.name_ko))}</span>
@@ -1477,6 +1858,12 @@
           <div class="guru-aum">
             <strong class="num">${fmtUsd(g.total_value)}</strong>
             <span class="chg ${chgClass(aumChg)}">${aumChg == null ? "—" : `${aumChg >= 0 ? "▲" : "▼"} ${Math.abs(aumChg).toFixed(1)}%`} <span style="color:var(--text-faint);font-weight:500">QoQ</span></span>
+          </div>
+          <div class="guru-conc" title="상위 5종목이 이 거장 포트폴리오에서 차지하는 비중">
+            ${concBadge(conc)}
+            <span class="guru-conc-top">TOP5 <b class="num">${conc.top5.toFixed(1)}%</b></span>
+            ${concMeter(conc)}
+            <span class="guru-conc-n">${nf0.format(conc.count)}종목</span>
           </div>
           <div class="mini-holdings">
             ${top
@@ -1557,6 +1944,9 @@
   function openGuru(slug) {
     const g = state.gurusBySlug.get(slug);
     if (!g) return;
+    const conc = concentrationOf(g);
+    const concRank = concRankMap().get(g.slug) || 0;
+    const st = styleOf(g.slug);
     state.drawerSlug = slug;
     state.filter = "ALL";
     state.sort = "weight";
@@ -1576,6 +1966,7 @@
         <div class="dg-stat"><span>전분기 대비</span><strong class="num chg ${chgClass(aumChg)}">${aumChg == null ? "—" : `${aumChg >= 0 ? "▲" : "▼"} ${Math.abs(aumChg).toFixed(1)}%`}</strong><em style="color:var(--text-faint)">${fmtUsd(g.prev_total_value)}</em></div>
         <div class="dg-stat"><span>보유 종목</span><strong class="num">${g.position_count}<em style="color:var(--text-faint);font-size:11px"> 종목</em></strong></div>
         <div class="dg-stat"><span>이번 분기 매매</span><strong class="num" style="font-size:13px">신규 ${g.counts.NEW} · 추가 ${g.counts.ADD}</strong><em style="color:var(--text-faint)">축소 ${g.counts.REDUCE} · 매도 ${g.counts.SOLD}</em></div>
+        <div class="dg-stat dg-stat--conc"><span>TOP5 집중도</span><strong class="num">${conc.top5.toFixed(1)}%</strong><em class="dg-conc">${concBadge(conc)}<span>${st ? `${esc(st.label)} · ` : ""}${nf0.format(conc.count)}종목 · ${concRank}위/10</span></em></div>
       </div>
       ${guruTrendHtml(g)}
       ${donutHtml(g)}
@@ -1947,6 +2338,8 @@
         const last = wSeries.length ? wSeries[wSeries.length - 1] : null;
         const sparkLabel = `${h.guru} 최근 4분기 비중 ${fmtPct(first, false)} → ${fmtPct(last, false)}`;
         const val = h.action === "SOLD" ? h.prev_value : h.value;
+        const rank = holdingRank(h.slug, s.key);
+        const hc = concentrationOf(state.gurusBySlug.get(h.slug));
         return `<button class="holder-card" type="button" data-guru="${esc(
           h.slug
         )}" aria-haspopup="dialog" title="${esc(h.guru)} 포트폴리오 열기">
@@ -1960,7 +2353,7 @@
             </span>
           </span>
           <span class="hc-foot">
-            <span class="hc-sub">${fund ? `<span class="hc-fund">${esc(fund)} · </span>` : ""}${esc(shareDelta(h))}</span>
+            <span class="hc-sub">${rank ? `<span class="hc-rank" title="${esc(h.guru)} 포트폴리오에서 ${rank}번째로 큰 비중${hc ? ` · TOP5 ${hc.top5.toFixed(1)}% ${hc.cls.label}` : ""}">비중 ${rank}위</span>` : ""}${fund ? `<span class="hc-fund">${esc(fund)} · </span>` : ""}${esc(shareDelta(h))}</span>
             <span class="hc-spark">${sparkSvg(wSeries, sparkLabel)}<em class="num">${
           first == null || last == null ? "" : `${fmtPct(first, false)}→${fmtPct(last, false)}`
         }</em></span>
@@ -2142,6 +2535,90 @@
   const holdingKey = (h) => h.cusip + (h.put_call ? `|${h.put_call}` : "");
   const topWeight = (hs, n) => hs.slice(0, n).reduce((sum, h) => sum + (h.weight || 0), 0);
 
+  /* 집중도 비교 스트립 — 같은 시장을 얼마나 좁고 깊게 겁는지 나란히 */
+  function concStripHtml(A, B) {
+    const ca = concentrationOf(A);
+    const cb = concentrationOf(B);
+    const scale = (c) =>
+      c.count >= 200 ? "수백 종목 초소형" : c.count <= 20 ? "소수 종목 정예" : "중간 규모 분산";
+    const card = (g, c) => `<div class="ccs-side">
+      <div class="ccs-head"><span class="ccs-name">${esc(g.name_ko)}</span>${concBadge(c)}</div>
+      <div class="ccs-meter" aria-hidden="true"><i style="width:${Math.max(2, Math.min(100, c.top5)).toFixed(1)}%"></i></div>
+      <div class="ccs-sub">TOP5 ${c.top5.toFixed(1)}% · TOP1 ${c.top1.toFixed(1)}% · ${nf0.format(c.count)}종목 · ${scale(c)}</div>
+    </div>`;
+    const diff = Math.abs(ca.top5 - cb.top5);
+    const deeper = ca.top5 > cb.top5 ? A : cb.top5 > ca.top5 ? B : null;
+    const sa = styleOf(A.slug);
+    const sb = styleOf(B.slug);
+    const styleLine =
+      sa && sb
+        ? sa.key === sb.key
+          ? ` 스타일은 둘 다 ${esc(sa.label)}.`
+          : ` 스타일은 ${esc(sa.label)} vs ${esc(sb.label)}.`
+        : "";
+    const verdict =
+      `${esc(A.name_ko)} 상위 5종목 <b>${ca.top5.toFixed(1)}%</b> vs ${esc(B.name_ko)} <b>${cb.top5.toFixed(
+        1
+      )}%</b> — ` +
+      (deeper
+        ? `<b>${esc(deeper.name_ko)}</b>가 ${diff.toFixed(1)}%p 더 좁고 깊게 겁니다.`
+        : `집중도가 사실상 같습니다.`) +
+      styleLine;
+    return `<div class="cmp-conc-strip">${card(A, ca)}${card(B, cb)}<p class="ccs-verdict">${verdict}</p></div>`;
+  }
+
+  /* 10명 전체를 TOP5 집중도 순으로 — 비교 모달 안의 참조 보드 */
+  function concBoardHtml(A, B) {
+    const list = state.data.gurus
+      .map((g) => ({ g, c: concentrationOf(g) }))
+      .sort((x, y) => y.c.top5 - x.c.top5 || x.g.slug.localeCompare(y.g.slug));
+    return `<div class="cmp-section">
+      <div class="cmp-section-head"><h3>10명 집중도 순위</h3><span>상위 5종목 비중(TOP5) · 높을수록 소수 종목에 집중</span></div>
+      <div class="conc-board">
+        ${list
+          .map(({ g, c }, i) => {
+            const sb = styleOf(g.slug);
+            return `<button class="conc-row${g.slug === A.slug ? " is-a" : ""}${
+              g.slug === B.slug ? " is-b" : ""
+            }" type="button" data-guru="${esc(g.slug)}" aria-haspopup="dialog" title="${esc(
+              g.name_ko
+            )} 포트폴리오 열기">
+            <span class="cb-no">${i + 1}</span>
+            <span class="cb-name">${esc(g.name_ko)}${sb ? `<small>${esc(sb.label)}</small>` : ""}</span>
+            <span class="cb-meter" aria-hidden="true"><i style="width:${Math.max(
+              2,
+              Math.min(100, c.top5)
+            ).toFixed(1)}%"></i></span>
+            <span class="cb-val num">${c.top5.toFixed(1)}%</span>
+            ${concBadge(c)}
+          </button>`;
+          })
+          .join("")}
+      </div>
+    </div>`;
+  }
+
+  /* 종목 모달: 이 거장 포트폴리오에서 이 종목이 몇 번째 비중인지 */
+  const rankCache = { tag: null, map: new Map() };
+  function holdingRank(slug, key) {
+    if (rankCache.tag !== state.agg) {
+      rankCache.tag = state.agg;
+      rankCache.map = new Map();
+      const bySlug = new Map();
+      state.agg.forEach((r) => {
+        if (!(r.weight > 0)) return;
+        let arr = bySlug.get(r.slug);
+        if (!arr) bySlug.set(r.slug, (arr = []));
+        arr.push(r);
+      });
+      bySlug.forEach((arr, s) => {
+        arr.sort((a, b) => b.weight - a.weight);
+        arr.forEach((r, i) => rankCache.map.set(`${s}|${r.key}`, i + 1));
+      });
+    }
+    return rankCache.map.get(`${slug}|${key}`) || null;
+  }
+
   function compareInit() {
     const opts = state.data.gurus
       .map((g) => `<option value="${esc(g.slug)}">${esc(g.name_ko)} · ${esc(g.fund_ko)}</option>`)
@@ -2173,15 +2650,20 @@
     const onlyA = ha.filter((h) => !mapB.has(holdingKey(h))).slice(0, 5);
     const onlyB = hb.filter((h) => !mapA.has(holdingKey(h))).slice(0, 5);
 
-    const side = (g, held) => `<div class="cmp-side">
-      <div class="cmp-side-name">${esc(g.name_ko)}<small>${esc(g.fund_ko)} · ${esc(g.quarter_ko)}</small></div>
+    const side = (g, held) => {
+      const c = concentrationOf(g);
+      const sb = styleOf(g.slug);
+      return `<div class="cmp-side">
+      <div class="cmp-side-name">${esc(g.name_ko)}<small>${esc(g.fund_ko)} · ${esc(g.quarter_ko)}</small>${sb ? `<span class="style-badge ${sb.cls}">${esc(sb.label)}</span>` : ""}</div>
       <div class="cmp-stats">
         <div class="cmp-stat"><span>총 평가액</span><strong class="num">${fmtUsd(g.total_value)}</strong></div>
-        <div class="cmp-stat"><span>보유 종목</span><strong class="num">${g.position_count}종목</strong></div>
+        <div class="cmp-stat"><span>보유 종목</span><strong class="num">${nf0.format(g.position_count)}종목</strong></div>
+        <div class="cmp-stat"><span>TOP5 집중도</span><span class="cmp-conc"><strong class="num">${c.top5.toFixed(1)}%</strong>${concBadge(c)}</span></div>
         <div class="cmp-stat"><span>TOP3 집중도</span><strong class="num">${topWeight(held, 3).toFixed(1)}%</strong></div>
         <div class="cmp-stat"><span>공통 보유</span><strong class="num">${common.length}종목</strong></div>
       </div>
     </div>`;
+    };
 
     const cell = (h) => {
       const a = ACTION[h.action] || ACTION.HOLD;
@@ -2210,6 +2692,7 @@
 
     body.innerHTML = `
       <div class="cmp-summary">${side(A, ha)}<div class="cmp-mid">VS</div>${side(B, hb)}</div>
+      ${concStripHtml(A, B)}
       <div class="cmp-section">
         <div class="cmp-section-head"><h3>공통 보유 종목</h3><span>${common.length}종목 · 두 거장 모두 보유</span></div>
         ${
@@ -2233,7 +2716,8 @@
             <div class="cmp-list">${onlyB.length ? onlyB.map(uniq).join("") : `<p class="cmp-empty">독자 보유 종목이 없습니다.</p>`}</div>
           </div>
         </div>
-      </div>`;
+      </div>
+      ${concBoardHtml(A, B)}`;
   }
 
   function openCompare() {
@@ -2369,16 +2853,19 @@
   /* ---------------- 열기/닫기 ---------------- */
   let lastFocus = null;
   let modalReturn = null;
+  let briefReturn = null;
 
   function updateScrollLock() {
     const open =
       $("#stockModal").classList.contains("open") ||
       $("#guruDrawer").classList.contains("open") ||
-      $("#compareModal").classList.contains("open");
+      $("#compareModal").classList.contains("open") ||
+      $("#briefModal").classList.contains("open");
     document.body.style.overflow = open ? "hidden" : "";
   }
 
   function showDrawer() {
+    hideTip();
     lastFocus = lastFocus || document.activeElement;
     const d = $("#guruDrawer");
     const b = $("#drawerBackdrop");
@@ -2405,6 +2892,7 @@
   }
 
   function showModal() {
+    hideTip();
     modalReturn = document.activeElement;
     const m = $("#stockModal");
     const b = $("#stockBackdrop");
@@ -2431,6 +2919,7 @@
   }
 
   function showCompare() {
+    hideTip();
     const m = $("#compareModal");
     const b = $("#compareBackdrop");
     b.hidden = false;
@@ -2451,6 +2940,34 @@
     updateScrollLock();
     syncUrl();
     $("#compareOpen").focus({ preventScroll: true });
+  }
+
+  /* 관심종목 상세 브리핑 모달 */
+  function showBrief() {
+    hideTip();
+    const m = $("#briefModal");
+    const b = $("#briefBackdrop");
+    if (!m || !b) return;
+    briefReturn = document.activeElement;
+    b.hidden = false;
+    requestAnimationFrame(() => b.classList.add("open"));
+    m.classList.add("open");
+    m.setAttribute("aria-hidden", "false");
+    updateScrollLock();
+    $("#briefClose").focus({ preventScroll: true });
+  }
+  function closeBrief() {
+    const m = $("#briefModal");
+    const b = $("#briefBackdrop");
+    if (!m || !b) return;
+    m.classList.remove("open");
+    m.setAttribute("aria-hidden", "true");
+    b.classList.remove("open");
+    setTimeout(() => { if (!m.classList.contains("open")) b.hidden = true; }, 200);
+    updateScrollLock();
+    if (briefReturn && briefReturn.focus && document.contains(briefReturn))
+      briefReturn.focus({ preventScroll: true });
+    briefReturn = null;
   }
 
   /* 드로어 탭 개수를 현재 필터에 맞게 다시 계산 */
@@ -2579,9 +3096,14 @@
       const stockBtn = e.target.closest("[data-stock]");
       if (guruBtn) {
         const slug = guruBtn.getAttribute("data-guru");
-        const fromModal = !!e.target.closest("#stockModal");
-        if (fromModal) {
+        if (e.target.closest("#stockModal")) {
           closeModal();
+          setTimeout(() => openGuru(slug), 200);
+        } else if (e.target.closest("#compareModal")) {
+          closeCompare();
+          setTimeout(() => openGuru(slug), 200);
+        } else if (e.target.closest("#briefModal")) {
+          closeBrief();
           setTimeout(() => openGuru(slug), 200);
         } else {
           openGuru(slug);
@@ -2589,6 +3111,7 @@
         return;
       }
       if (stockBtn) {
+        if (e.target.closest("#briefModal")) closeBrief();
         openStock(stockBtn.getAttribute("data-stock"));
         hideSearch();
         return;
@@ -2649,6 +3172,16 @@
     $("#compareClose").addEventListener("click", closeCompare);
     $("#compareBackdrop").addEventListener("click", closeCompare);
 
+    // 관심종목 브리핑 — 상단 바 접기/펼치기 + 상세 모달
+    const briefToggle = $("#briefToggle");
+    if (briefToggle) briefToggle.addEventListener("click", () => setBriefOpen(!state.briefOpen));
+    const briefMore = $("#briefMore");
+    if (briefMore) briefMore.addEventListener("click", openBrief);
+    const briefClose = $("#briefClose");
+    if (briefClose) briefClose.addEventListener("click", closeBrief);
+    const briefBackdrop = $("#briefBackdrop");
+    if (briefBackdrop) briefBackdrop.addEventListener("click", closeBrief);
+
     $("#stockMore").addEventListener("click", () => {
       state.shown += 24;
       renderStocks();
@@ -2694,6 +3227,7 @@
       if (e.key === "Escape") {
         if ($("#stockModal").classList.contains("open")) closeModal();
         else if ($("#compareModal").classList.contains("open")) closeCompare();
+        else if ($("#briefModal").classList.contains("open")) closeBrief();
         else if ($("#guruDrawer").classList.contains("open")) closeDrawer();
         else hideSearch();
       }
@@ -2760,6 +3294,12 @@
       return;
     }
     state.watchlist = loadWatchlist();
+    state.briefOpen = loadBriefOpen();
+    syncTopbarHeight();
+    window.addEventListener("resize", syncTopbarHeight);
+    const topbarEl = document.querySelector(".topbar");
+    if (topbarEl && typeof ResizeObserver === "function")
+      new ResizeObserver(syncTopbarHeight).observe(topbarEl);
     renderHero();
     renderStyleFilters();
     renderWatch();
